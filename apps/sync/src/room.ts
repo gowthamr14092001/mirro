@@ -6,7 +6,7 @@ import { CLOSE, MSG } from '@mirro/shared';
 import type { BoardEvent, PresenceState, Role } from '@mirro/shared';
 import { boardRole, clustered, config, log, pool } from '@mirro/server-kit';
 import type { Bus } from '@mirro/server-kit';
-import { appendUpdate, autoVersion, compact, loadState, readUpdate } from './store.ts';
+import { appendUpdate, autoVersion, boardExists, compact, loadNew, readUpdate } from './store.ts';
 
 export interface Conn {
   id: string;
@@ -68,6 +68,11 @@ export class Room {
   private timer: NodeJS.Timeout | null = null;
   private resyncAt = Date.now();
   private accessAt = Date.now();
+  /** Update rows already in this copy, and which snapshot, so a refresh reads only what is new. */
+  private seen = new Set<number>();
+  private snapshotAt: string | null = null;
+  private refreshing: Promise<void> = Promise.resolve();
+  private nextRefresh: Promise<void> | null = null;
   closed = false;
 
   constructor(id: string, bus: Bus, onEmpty: () => void) {
@@ -79,10 +84,8 @@ export class Room {
   /** Subscribe first, then load: whatever is committed in between arrives by one route or both. */
   async open(): Promise<boolean> {
     this.unsubscribe = await this.bus.subscribe(`board:${this.id}`, (m: BusMessage) => void this.onBus(m));
-    const state = await loadState(this.id);
-    if (!state) { this.unsubscribe(); return false; }
-    this.doc.transact(() => { for (const part of state.parts) Y.applyUpdate(this.doc, part); }, STORED);
-    this.logRows = state.updateRows;
+    if (!(await boardExists(this.id))) { this.unsubscribe(); return false; }
+    await this.refresh();
     this.doc.on('update', (update: Uint8Array, origin: unknown) => this.onUpdate(update, origin));
     this.timer = setInterval(() => void this.tick(), 3000);
     return true;
@@ -161,6 +164,7 @@ export class Room {
         return;
       }
       batch.splice(0, n);
+      this.seen.add(seq);
       this.retryMs = 0;
       this.logRows++;
       this.dirtySinceVersion = true;
@@ -213,7 +217,9 @@ export class Room {
     }
     // Too big for the bus, or already compacted away: read it back from Postgres.
     const data = m.data ? new Uint8Array(Buffer.from(m.data, 'base64')) : await readUpdate(m.seq);
-    if (data) this.applyStored(data, m.by); else await this.resync();
+    if (!data) return this.resync();
+    this.applyStored(data, m.by);
+    if (!this.seen.has(m.seq)) { this.seen.add(m.seq); this.logRows++; }
   }
 
   private applyStored(data: Uint8Array, by?: string): void {
@@ -226,9 +232,30 @@ export class Room {
   /** Repairs anything the bus dropped. Yjs ignores what it already has. */
   async resync(): Promise<void> {
     this.resyncAt = Date.now();
-    const state = await loadState(this.id).catch(() => null);
-    if (!state || this.closed) return;
-    if (state.parts.length) this.applyStored(Y.mergeUpdates(state.parts));
+    await this.refresh().catch((error) => log('sync', 'refresh failed', { board: this.id, error: String(error) }));
+  }
+
+  /** Resolves once this copy holds everything that was committed when it was called. Callers share one query. */
+  refresh(): Promise<void> {
+    this.nextRefresh ??= this.refreshing.then(() => {
+      this.nextRefresh = null;
+      const run = this.readNew();
+      this.refreshing = run.catch(() => {});
+      return run;
+    });
+    return this.nextRefresh;
+  }
+  private async readNew(): Promise<void> {
+    // Forgetting old ids only means reading a few rows again.
+    if (this.seen.size > 2000) this.seen = new Set([...this.seen].slice(-1000));
+    const found = await loadNew(this.id, [...this.seen], this.snapshotAt);
+    if (this.closed) return;
+    if (found.parts.length) this.applyStored(Y.mergeUpdates(found.parts));
+    for (const id of found.ids) this.seen.add(id);
+    // Rows written by other copies count too, or a log shared by many would never be folded.
+    this.logRows = (found.snapshotAt === this.snapshotAt ? this.logRows : 0) + found.ids.length;
+    this.snapshotAt = found.snapshotAt;
+    if (this.logRows >= config.maxCompactRows) void this.compact();
   }
 
   /* ---------- presence ---------- */
@@ -304,7 +331,7 @@ export class Room {
     if (clustered()) {
       const mine = Object.fromEntries([...this.conns].filter((c) => c.presence).map((c) => [c.id, c.presence]));
       if (Object.keys(mine).length) this.sharePresence(mine);
-      if (cutOff || now - this.resyncAt > RESYNC_MS) await this.resync();
+      if (cutOff || config.serverless || now - this.resyncAt > RESYNC_MS) await this.resync();
     }
     if (this.dirtySinceVersion) {
       const saved = await autoVersion(this.id, this.doc).catch(() => false);

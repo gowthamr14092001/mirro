@@ -73,6 +73,16 @@ Text on the board is untrusted input to the model. It is sent marked as data, th
 
 Instances never talk directly. After committing a row, an instance publishes it, and the others apply it to their copy. Publishing after the commit, and subscribing before loading, means a joining instance sees each update in Postgres or on the bus. The bus may lose messages: every instance also re-reads the board from Postgres every 20 seconds, every 3 seconds while the bus is down, and after it reconnects. Without Redis, boards still open and save; people on different instances just see each other's edits a few seconds late, without cursors. REST calls for one board go to one instance, so a read sees the write before it.
 
+## On Vercel
+
+The same services run inside one function (`deploy/vercel/server.ts`), and Vercel runs as many copies of it as it needs. Each copy is a sync instance like any other, with three differences:
+
+- **A copy without open requests is frozen**, and wakes up with an old board in memory. So before a REST call touches a board, the copy reads the update rows it has not seen (by id, in one query). A write on one copy is therefore visible to the next read on any other.
+- **Requests end after 300 seconds, websockets too.** The server asks browsers to reconnect after 280. They exchange state vectors as after any disconnect, so nothing is lost.
+- **There is no process that is always awake.** The request that queues an AI job keeps its copy running until the job is done.
+
+Tabs nobody touches (3 minutes hidden, 20 minutes visible) disconnect and catch up when used again, because an open connection keeps a copy running.
+
 ## Permissions
 
 Someone's role on a board is the higher of their workspace role and their board role. It is checked on every REST call and when a websocket opens. The sync server ignores document messages from viewers and commenters, whatever the client sends. When access changes, the affected sockets are closed at once; roles of open sockets are also re-checked every 10 seconds, in case that message is lost. Names on cursors come from the token and cannot be faked. A board you cannot see answers 404.

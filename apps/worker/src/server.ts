@@ -148,6 +148,15 @@ export async function startWorker(options: { engine?: Engine } = {}) {
   log('worker', 'ready', { engine: claude?.name ?? 'basic' });
 
   return {
+    /** Resolves when nothing is queued or running here. */
+    async drain() {
+      while (!stopping) {
+        await pump();
+        if (running.size) await Promise.race(running);
+        else if (await row(`select 1 from ai_jobs where status = 'queued' limit 1`)) await new Promise((r) => setTimeout(r, 1000));
+        else return;
+      }
+    },
     async stop() {
       stopping = true;
       clearInterval(timer);

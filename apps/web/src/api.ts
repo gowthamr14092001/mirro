@@ -1,3 +1,8 @@
+let lastInput = Date.now();
+for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange']) addEventListener(e, () => { lastInput = Date.now(); }, { capture: true, passive: true });
+/** How long nobody has touched this tab. */
+export const idleMs = (): number => Date.now() - lastInput;
+
 export class ApiError extends Error {
   status: number;
   constructor(status: number, message: string) { super(message); this.status = status; }

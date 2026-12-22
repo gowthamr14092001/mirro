@@ -5,7 +5,7 @@ import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { CLOSE, MSG, atLeast, editsOf, objectsOf, toggleServerEdit } from '@mirro/shared';
 import type { AiProgress, BoardEvent, BoardObject, PresenceState, Rect, Role, ServerEdit } from '@mirro/shared';
-import { ApiError, api, getToken, tokenUser } from './api.ts';
+import { ApiError, api, getToken, idleMs, tokenUser } from './api.ts';
 import { DocStore, Signal, StaticStore } from './store.ts';
 
 export type Status = 'connecting' | 'saving' | 'saved' | 'offline';
@@ -20,6 +20,7 @@ const frame = (type: number, write: (e: encoding.Encoder) => void) => {
   write(e);
   return encoding.toUint8Array(e);
 };
+const WAKE = ['visibilitychange', 'pointermove', 'pointerdown', 'keydown', 'focus'] as const;
 const cacheKey = (id: string) => `mirro:board:${tokenUser()}:${id}`;
 const dbName = (id: string) => `mirro:${tokenUser()}:${id}`;
 
@@ -71,6 +72,8 @@ export class BoardSession {
   private cursor: { x: number; y: number } | null = null;
   private view: Rect | null = null;
   private presenceTimer = 0;
+  private asleep = false;
+  private sleepTimer = 0;
 
   constructor(info: BoardInfo) {
     this.info = info;
@@ -97,6 +100,8 @@ export class BoardSession {
     }
     addEventListener('online', this.online);
     addEventListener('offline', this.offline);
+    for (const e of WAKE) addEventListener(e, this.wake, { passive: true });
+    this.sleepTimer = window.setInterval(() => this.maybeSleep(), 15_000);
     this.connect();
     void api('GET', `/boards/${info.board.id}/ai`).then((r) => this.jobs.set(r.jobs), () => {});
   }
@@ -122,6 +127,15 @@ export class BoardSession {
 
   onEvent(f: (e: BoardEvent) => void): () => void { this.events.add(f); return () => { this.events.delete(f); }; }
 
+  /** An open connection keeps a server running. A tab nobody uses lets go of it, and catches up when touched. */
+  private maybeSleep(): void {
+    const forgotten = idleMs() > (document.hidden ? 3 : 20) * 60_000;
+    const busy = this.sent > this.acked || this.jobs.value.some((j) => j.status === 'queued' || j.status === 'running');
+    if (!forgotten || busy || !this.synced) return;
+    this.asleep = true;
+    this.ws?.close();
+  }
+  private wake = () => { if (this.asleep && !document.hidden) { this.asleep = false; this.attempt = 0; this.connect(); } };
   private online = () => { this.attempt = 0; clearTimeout(this.retry); this.connect(); };
   private offline = () => { this.ws?.close(); this.dropped(); };
   private send(data: Uint8Array): void { if (this.ws?.readyState === WebSocket.OPEN) this.ws.send(data as Uint8Array<ArrayBuffer>); }
@@ -131,7 +145,7 @@ export class BoardSession {
   }
 
   private connect(): void {
-    if (this.closed || this.lost.value || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
+    if (this.closed || this.asleep || this.lost.value || (this.ws && this.ws.readyState <= WebSocket.OPEN)) return;
     const ws = (this.ws = new WebSocket(`${location.protocol === 'https:' ? 'wss' : 'ws'}://${location.host}/sync/${this.info.board.id}`));
     ws.binaryType = 'arraybuffer';
     this.synced = false;
@@ -144,6 +158,7 @@ export class BoardSession {
     ws.onclose = (e) => {
       if (this.ws !== ws) return;
       if (e.code === CLOSE.ACCESS_CHANGED) return location.reload();
+      if (e.code === CLOSE.MOVE || this.asleep) { this.ws = null; this.synced = false; this.refreshStatus(); return this.connect(); }
       if (e.code === CLOSE.UNAUTHORIZED) this.lost.set('Your session ended. Sign in again to keep editing. Unsent changes are kept in this browser.');
       if (e.code === CLOSE.FORBIDDEN) this.lost.set('You no longer have access to this board, or it was deleted.');
       this.dropped();
@@ -220,6 +235,8 @@ export class BoardSession {
     clearTimeout(this.presenceTimer);
     removeEventListener('online', this.online);
     removeEventListener('offline', this.offline);
+    for (const e of WAKE) removeEventListener(e, this.wake);
+    clearInterval(this.sleepTimer);
     this.ws?.close();
     this.ws = null;
     void this.idb?.destroy();

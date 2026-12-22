@@ -20,7 +20,7 @@ export const MSG = {
   EVENT: 6,
 } as const;
 
-export const CLOSE = { UNAUTHORIZED: 4401, FORBIDDEN: 4403, ACCESS_CHANGED: 4409 } as const;
+export const CLOSE = { UNAUTHORIZED: 4401, FORBIDDEN: 4403, ACCESS_CHANGED: 4409, MOVE: 4410 } as const;
 
 export interface PresenceUpdate { cursor: { x: number; y: number } | null; selection: string[]; view?: Rect | null }
 export interface PresenceState extends PresenceUpdate { userId: string; name: string; color: string }

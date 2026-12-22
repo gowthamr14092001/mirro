@@ -10,7 +10,7 @@ const COMMENT = `c.id, c.object_id as "objectId", c.parent_id as "parentId", c.b
   c.created_at as "createdAt", c.author_id as "authorId", u.name as "authorName", u.is_bot as "byAi"`;
 const JOB = `id, kind, status, stage, progress, error, engine, user_id as "userId", created_at as "createdAt"`;
 
-export function boardRoutes(app: FastifyInstance, bus: Bus): void {
+export function boardRoutes(app: FastifyInstance, bus: Bus, onJob: () => void): void {
   /* ---------- objects: all through the live CRDT document ---------- */
 
   app.get('/api/boards/:boardId/objects', async (req) => {
@@ -187,6 +187,7 @@ export function boardRoutes(app: FastifyInstance, bus: Bus): void {
     const job = (await row(`insert into ai_jobs (board_id, user_id, kind, input) values ($1, $2, $3, $4) returning ${JOB}`, [boardId, user.id, kind, input]))!;
     announce(bus, boardId, { type: 'ai', job: job as never });
     void bus.publish('ai-jobs', {}).catch(() => {});
+    onJob();
     return reply.code(202).send({ job });
   });
 

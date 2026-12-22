@@ -72,7 +72,7 @@ async function postgresBus(): Promise<Bus> {
   const topics = new Topics();
   let client: pg.Client, closed = false, listening = false;
   const connect = async () => {
-    client = new pg.Client({ connectionString: config.databaseUrl, keepAlive: true });
+    client = new pg.Client({ connectionString: config.listenUrl, keepAlive: true });
     client.on('notification', (n) => {
       const raw = n.payload ?? '';
       const cut = raw.indexOf(' ');
@@ -102,4 +102,7 @@ async function postgresBus(): Promise<Bus> {
   };
 }
 
-export const createBus = async (): Promise<Bus> => (config.redisUrl ? redisBus(config.redisUrl) : postgresBus());
+const connectBus = async (): Promise<Bus> => (config.redisUrl ? redisBus(config.redisUrl) : postgresBus());
+let shared: Promise<Bus> | undefined;
+/** Services that share a process share the connection too. */
+export const createBus = (): Promise<Bus> => (config.serverless ? (shared ??= connectBus()) : connectBus());

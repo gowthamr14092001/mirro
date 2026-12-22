@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
 import { Bell, X } from 'lucide-react';
-import { ago, api } from './api.ts';
+import { ago, api, idleMs } from './api.ts';
 import type { BoardSession } from './session.ts';
 
 export const Logo = () => (
@@ -49,7 +49,7 @@ export function Notifications({ session }: { session?: BoardSession }) {
   const load = useCallback(() => { api('GET', '/notifications').then((r) => setItems(r.notifications), () => {}); }, []);
   useEffect(() => {
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, 10_000);
+    const timer = setInterval(() => { if (!document.hidden && idleMs() < 5 * 60_000) load(); }, 20_000);
     const stop = session?.onEvent((e) => { if (e.type === 'notification') load(); });
     return () => { clearInterval(timer); stop?.(); };
   }, [load, session]);

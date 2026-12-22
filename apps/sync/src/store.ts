@@ -2,15 +2,20 @@ import * as Y from 'yjs';
 import { readObjects } from '@mirro/shared';
 import { pool, row, rows, tx } from '@mirro/server-kit';
 
-/** Snapshot and remaining updates come from one statement, so a compaction in between cannot hide any. */
-export async function loadState(boardId: string): Promise<{ parts: Uint8Array[]; updateRows: number } | null> {
-  if (!(await row('select 1 from boards where id = $1', [boardId]))) return null;
+export const boardExists = async (boardId: string): Promise<boolean> => !!(await row('select 1 from boards where id = $1', [boardId]));
+
+/**
+ * What a room has not seen: rows with other ids, and the snapshot if it was rewritten since; everything for a new room.
+ * One statement, so a compaction in between cannot hide any.
+ */
+export async function loadNew(boardId: string, seen: number[], snapshotAt: string | null): Promise<{ parts: Uint8Array[]; ids: number[]; snapshotAt: string | null }> {
   const found = await rows(
-    `select 0::bigint as id, state as data from board_snapshots where board_id = $1
-     union all select id, data from board_updates where board_id = $1`, [boardId]);
+    `select 0::bigint as id, state as data, updated_at::text as at from board_snapshots where board_id = $1 and updated_at::text is distinct from $3
+     union all select id, data, null from board_updates where board_id = $1 and not (id = any($2::bigint[]))`, [boardId, seen, snapshotAt]);
   return {
     parts: found.map((r) => r.data as Uint8Array),
-    updateRows: found.filter((r) => r.id !== '0').length,
+    ids: found.filter((r) => r.id !== '0').map((r) => Number(r.id)),
+    snapshotAt: found.find((r) => r.id === '0')?.at ?? snapshotAt,
   };
 }
 

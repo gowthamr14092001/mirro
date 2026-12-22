@@ -10,12 +10,13 @@ import { boardRoutes } from './board.ts';
 import { HttpError } from './http.ts';
 import { proxySync } from './proxy.ts';
 
-const CSP = [
+export const CSP = [
   "default-src 'self'", "img-src 'self' data: blob:", "style-src 'self' 'unsafe-inline'", "font-src 'self' data:",
   "connect-src 'self' ws: wss:", "object-src 'none'", "base-uri 'self'", "frame-ancestors 'none'",
 ].join('; ');
 
-export async function startApi(port = config.port) {
+/** With no port the server is returned without listening, for a host that does that itself. */
+export async function startApi(port: number | null = config.port, onJob: () => void = () => {}) {
   const app = Fastify({ trustProxy: true, bodyLimit: 8 * 1024 * 1024, forceCloseConnections: true });
   const bus = await createBus();
   await app.register(rateLimit, { global: false });
@@ -49,7 +50,7 @@ export async function startApi(port = config.port) {
     return reply.code(sync.some(Boolean) ? 200 : 503).send({ ok: sync.some(Boolean), sync });
   });
   accountRoutes(app, bus);
-  boardRoutes(app, bus);
+  boardRoutes(app, bus, onJob);
 
   const dist = `${ROOT}apps/web/dist`;
   if (existsSync(dist)) {
@@ -68,9 +69,9 @@ export async function startApi(port = config.port) {
   });
 
   proxySync(app.server);
-  await app.listen({ port, host: '0.0.0.0' });
+  if (port === null) await app.ready(); else await app.listen({ port, host: '0.0.0.0' });
   log('api', 'listening', { port, evalHooks: config.evalHooks });
-  return { async stop() { await app.close(); await bus.close(); } };
+  return { server: app.server, async stop() { await app.close(); await bus.close(); } };
 }
 
 if (import.meta.main) {

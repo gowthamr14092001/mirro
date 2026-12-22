@@ -11,11 +11,13 @@ import {
   restorePlan, userColor,
 } from '@mirro/shared';
 import type { PresenceUpdate } from '@mirro/shared';
-import { boardRole, config, createBus, isUuid, log, row, sameSecret, verifyToken } from '@mirro/server-kit';
+import { background, boardRole, config, createBus, isUuid, log, row, sameSecret, verifyToken } from '@mirro/server-kit';
 import { Room, ServerOrigin, frame, jsonFrame } from './room.ts';
 import type { Conn } from './room.ts';
 
 const MAX_MESSAGE = 24 * 1024 * 1024;
+/** Vercel ends every request, websockets included, after 300 s. Ask clients to reconnect just before. */
+const SERVERLESS_LIFE = 280_000;
 
 export async function startSync(port = config.syncPort) {
   const bus = await createBus();
@@ -63,6 +65,8 @@ export async function startSync(port = config.syncPort) {
     const room = await getRoom(boardId);
     if (!room) return reply(404, { error: 'Board not found' });
     room.touch();
+    // This copy may have been frozen, or another one may have taken the previous write.
+    if (config.serverless) { await room.refresh(); room.touch(); }
     const { doc } = room;
     if (action === 'objects') return reply(200, { objects: readObjects(doc) });
 
@@ -168,6 +172,7 @@ export async function startSync(port = config.syncPort) {
     const early: Uint8Array[] = [];
     const authTimer = setTimeout(() => { if (!session) ws.close(CLOSE.UNAUTHORIZED, 'no token'); }, 10_000);
     const ping = setInterval(() => { if (!alive) return ws.terminate(); alive = false; ws.ping(); }, 25_000);
+    const move = config.serverless ? setTimeout(() => ws.close(CLOSE.MOVE, 'reconnect'), SERVERLESS_LIFE) : undefined;
     ws.on('pong', () => { alive = true; });
     ws.on('error', () => ws.terminate());
 
@@ -193,13 +198,17 @@ export async function startSync(port = config.syncPort) {
     ws.on('close', () => {
       clearTimeout(authTimer);
       clearInterval(ping);
+      clearTimeout(move);
       if (!session) return;
+      background(session.room.persisted());
       session.room.conns.delete(session.conn);
       session.room.setPresence(session.conn, null);
       session.room.touch();
     });
   });
 
+  // Longer than any caller keeps an idle connection, so a write is never sent into one that is closing.
+  http.keepAliveTimeout = 15 * 60_000;
   await new Promise<void>((resolve) => http.listen(port, resolve));
   log('sync', 'listening', { port, instance: config.instance, bus: config.redisUrl ? 'redis' : 'postgres', instances: config.syncUrls.length });
 

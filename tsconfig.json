@@ -4,6 +4,6 @@
     "strict": true, "noUncheckedIndexedAccess": true, "noEmit": true, "allowImportingTsExtensions": true,
     "erasableSyntaxOnly": true, "verbatimModuleSyntax": true, "skipLibCheck": true, "jsx": "react-jsx", "types": ["node"]
   },
-  "include": ["packages", "apps", "scripts", "tests", "*.ts"],
+  "include": ["packages", "apps", "scripts", "deploy", "tests", "*.ts"],
   "exclude": ["**/node_modules", "**/dist"]
 }

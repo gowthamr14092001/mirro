@@ -1,3 +1,4 @@
+import { attachDatabasePool } from '@vercel/functions';
 import pg from 'pg';
 import type { Role } from '@mirro/shared';
 import { config } from './config.ts';
@@ -7,6 +8,8 @@ export const pool = new pg.Pool({
   max: Number(process.env.PG_POOL ?? 10),
   connectionTimeoutMillis: 10_000,
 });
+// Closes idle connections before the copy is frozen; they would be dead when it wakes.
+if (config.serverless) attachDatabasePool(pool);
 // An idle connection dropped by the database must not crash the process; the pool replaces it.
 pool.on('error', (error) => console.error('postgres pool:', error.message));
 
