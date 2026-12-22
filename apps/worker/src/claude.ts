@@ -51,7 +51,7 @@ function describe(objects: BoardObject[]): { text: string; real: Map<string, str
 }
 
 export function claudeEngine(): Engine {
-  const client = new Anthropic({ timeout: 100_000, maxRetries: 1 });
+  const client = new Anthropic({ apiKey: process.env.ANTHROPIC_API_KEY?.trim(), timeout: 100_000, maxRetries: 1 });
 
   const ask = async <S extends z.ZodType>(schema: S, effort: 'low' | 'medium', content: string): Promise<z.infer<S>> => {
     const res = await client.beta.messages.parse({

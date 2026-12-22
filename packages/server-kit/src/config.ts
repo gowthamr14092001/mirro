@@ -7,7 +7,8 @@ if (existsSync(`${ROOT}.env`)) process.loadEnvFile(`${ROOT}.env`);
 
 const env = process.env;
 const secret = (name: string): string => {
-  const value = env[name];
+  // A pasted value often brings a space or line end along, which HTTP headers then drop.
+  const value = env[name]?.trim();
   if (value && value.length >= 16) return value;
   if (env.NODE_ENV === 'production') throw new Error(`${name} must be set to at least 16 characters`);
   return `dev-only-${name}-not-for-production`;

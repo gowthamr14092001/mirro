@@ -14,10 +14,8 @@ export async function startVercelCopies(port: number, databaseUrl: string) {
   const stdio = process.env.DEBUG_STACK ? 'inherit' : 'ignore';
   await new Promise<void>((resolve, reject) => spawn(process.execPath, [`${ROOT}packages/server-kit/src/migrate.ts`], { env, stdio })
     .once('exit', (code) => (code ? reject(new Error('migration failed')) : resolve())));
-  const run = `const { default: server } = await import(process.argv[1]); server.listen(Number(process.argv[2]), '127.0.0.1');`;
-  const children: ChildProcess[] = ports.map((p) => spawn(process.execPath,
-    ['--input-type=module', '-e', run, new URL('.vercel/output/functions/server.func/index.mjs', `file:///${ROOT.replaceAll('\\', '/').replace(/^\//, '')}`).href, String(p)],
-    { env: { ...env, SYNC_PORT: String(p + 1) }, stdio }));
+  const children: ChildProcess[] = ports.map((p) => spawn(process.execPath, [`${ROOT}tests/vercel-launch.ts`],
+    { env: { ...env, FRONT_PORT: String(p), SYNC_PORT: String(p + 1) }, stdio }));
 
   let turn = 0;
   const next = () => ports[turn++ % ports.length]!;

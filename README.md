@@ -48,7 +48,7 @@ In `.env`, set `JWT_SECRET`, `INTERNAL_SECRET` and `ANTHROPIC_API_KEY`, and `POS
 
 ```bash
 npx vercel link
-npx vercel integration add neon -e production -m region=sin1     # Postgres; sets DATABASE_URL
+npx vercel integration add neon -e production --meta region=sin1     # Postgres; sets DATABASE_URL
 npx vercel env add JWT_SECRET production        # also INTERNAL_SECRET, EVAL_HOOKS=1, ANTHROPIC_API_KEY
 npx vercel --prod
 ```
