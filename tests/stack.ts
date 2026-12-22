@@ -4,7 +4,7 @@ import { startPostgres } from '../scripts/postgres.ts';
 
 /** The whole system as it runs in production: Postgres, api, two sync instances, worker. */
 export async function startStack(port: number, name: string) {
-  const db = process.env.TEST_DATABASE_URL ? { url: process.env.TEST_DATABASE_URL, stop: async () => {} } : await startPostgres(port + 9, name, false);
+  const db = process.env.TEST_DATABASE_URL ? { url: process.env.TEST_DATABASE_URL, stop: async () => {} } : await startPostgres(name);
   const child = spawn(process.execPath, [`${ROOT}scripts/start.ts`], {
     env: {
       ...process.env, DATABASE_URL: db.url, PORT: String(port), SYNC_PORT: String(port + 1), SYNC_INSTANCES: '2',

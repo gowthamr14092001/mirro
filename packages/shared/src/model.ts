@@ -17,6 +17,8 @@ export interface BoardObject {
   from?: string;
   to?: string;
   createdBy?: string;
+  /** One key per person who voted for this note. */
+  [vote: `v:${string}`]: true | undefined;
 }
 
 const LIMIT = 10_000_000;

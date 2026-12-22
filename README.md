@@ -52,6 +52,8 @@ npm run build && npm run test:e2e    # real browsers, including six editing at o
 npm run load -- https://your-deployment 20   # 20 live editors plus REST writers, then compares every copy
 ```
 
+On Windows a browser test may be marked flaky: headless Chromium sometimes never sends a new tab's first request, so tests retry in a new browser.
+
 CI runs the suites twice, over Postgres and over Redis fan-out, and load-tests the Docker setup.
 
 Measured on a 12-core Windows laptop, headless Chromium without a GPU:
@@ -68,18 +70,21 @@ Measured on a 12-core Windows laptop, headless Chromium without a GPU:
 | | Feature | Status |
 |---|---|---|
 | M1 | Accounts, workspaces, boards, four roles enforced on REST and websocket, share links | Done |
-| M2 | Pan, zoom, shapes, notes, text, connectors, frames, select, move, resize, undo and redo per person | Done. Resizing works on one object at a time |
-| M3 | CRDT sync, cursors and names, offline edits merge, also after a reload | Done |
+| M2 | Pan, zoom, shapes, notes, text, connectors, frames, select, move, resize, undo and redo per person | Done, with snapping guides, group resize, align and distribute, pinch zoom, minimap |
+| M3 | CRDT sync, cursors and names, offline edits merge, also after a reload | Done. Click someone's face to follow their screen |
 | M4 | Snapshots and compaction, version history with preview and restore | Done |
 | M5 | Comment threads on objects, mentions, notifications | Done, in the app only (no email) |
 | M6 | Cluster, text to diagram, summary with action items; async with progress, synced, undoable | Done |
 | G1 | PNG, SVG and PDF export; retro and user journey templates | Done |
 | G2 | Smooth panning at 2,000 objects | Done |
+| Extra | Dot voting on notes; the AI summary leads with what got the most votes | Done |
 | Bonus | Voice to sticky notes | Done, in browsers with speech recognition (Chrome, Edge, Safari) |
 | Bonus | AI design critique as comments | Done |
 | Bonus | Two sync instances with Redis pub/sub | Done; Postgres LISTEN/NOTIFY when there is no Redis |
 
-Known limits: touch devices can pan and draw but not pinch to zoom, and there is no password reset.
+Known limits: there is no password reset, and dragging many objects at once does not snap to objects outside the screen.
+
+Shortcuts: V select, H pan, N note, R rectangle, O ellipse, T text, C connector, F frame, Space to pan, Alt while moving to turn off snapping.
 
 ## API used by the evaluation
 
@@ -99,5 +104,6 @@ Send `Authorization: Bearer <token>`. A write returns after it is committed to P
 | Date | Tool | Used for |
 |---|---|---|
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Architecture, implementation, tests and documentation of the first version, from the challenge brief |
+| 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Snapping, group resize, alignment, pinch zoom, minimap, follow, voting |
 
 The product itself calls Claude (`claude-opus-5-6` by default) from the AI worker.

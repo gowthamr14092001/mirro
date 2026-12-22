@@ -114,6 +114,15 @@ dialog::backdrop { background: rgb(38 50 63 / .4); }
 .cursor span { position: absolute; left: 14px; top: 14px; padding: 2px 7px; border-radius: 4px; color: #fff; font-size: 12px; font-weight: 500; white-space: nowrap; }
 .pin { position: absolute; top: -13px; left: -13px; width: 26px; height: 26px; border: 2px solid #fff; border-radius: 13px 13px 13px 3px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; padding: 0; box-shadow: var(--shadow); }
 
+.guides line { stroke: #d6336c; stroke-width: 1; }
+.votes { position: absolute; right: 7px; bottom: 7px; min-width: 24px; height: 24px; padding: 0 7px; border-radius: 12px; background: var(--ink); color: #fff; font-size: 13px; line-height: 24px; }
+.minimap { left: 236px; bottom: 12px; padding: 0; overflow: hidden; cursor: pointer; touch-action: none; }
+.minimap i { position: absolute; border: 1.5px solid var(--accent); background: rgb(11 110 105 / .08); pointer-events: none; }
+.following { position: absolute; inset: 0; border: 3px solid; pointer-events: none; display: grid; justify-items: center; align-items: end; }
+.following span { display: flex; gap: 12px; padding: 5px 14px; border-radius: 8px 8px 0 0; color: #fff; font-weight: 500; pointer-events: auto; } .following .link { color: #fff; }
+button.face { padding: 0; } button.face[aria-pressed=true] { outline: 2px solid var(--accent); outline-offset: 1px; }
+.align-grid { display: grid; grid-template-columns: repeat(4, 36px); gap: 2px; } .menu-panel:has(.align-grid) { width: auto; right: auto; left: 0; }
+
 .bar, .context { background: var(--surface); border-radius: 8px; box-shadow: var(--shadow); display: flex; align-items: center; gap: 4px; padding: 5px; }
 .bar { position: absolute; }
 .bar-top-left { top: 12px; left: 12px; max-width: calc(100vw - 480px); }
@@ -182,7 +191,7 @@ progress::-webkit-progress-bar { background: var(--line); } progress::-webkit-pr
   .bar-top-right { top: 66px; left: 12px; right: auto; } .faces { display: none; }
   .panel { top: auto; height: 55vh; left: 12px; right: 12px; width: auto; }
   .tools { top: auto; bottom: 12px; left: 50%; transform: translateX(-50%); flex-direction: row; max-width: calc(100vw - 24px); overflow-x: auto; }
-  .tools hr { display: none; } .zoom { bottom: 70px; } .banner { top: 122px; } .toast { bottom: 76px; }
+  .minimap, .map-toggle { display: none; } .tools hr { display: none; } .zoom { bottom: 70px; } .banner { top: 122px; } .toast { bottom: 76px; }
   .menu-panel { right: auto; left: 0; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }

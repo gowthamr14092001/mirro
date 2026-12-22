@@ -19,6 +19,12 @@ export class Camera {
     this.view.set({ x: v.x + sx / v.z - sx / z, y: v.y + sy / v.z - sy / z, z });
   }
   centre() { return this.toBoard((this.size.w - this.covered) / 2, this.size.h / 2); }
+  goTo(x: number, y: number): void { const v = this.view.value; this.view.set({ ...v, x: x - this.size.w / 2 / v.z, y: y - this.size.h / 2 / v.z }); }
+  /** Shows all of another person's screen, whatever shape it has. */
+  show(r: Rect): void {
+    const z = Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, Math.min(this.size.w / r.w, this.size.h / r.h)));
+    this.view.set({ x: r.x + r.w / 2 - this.size.w / 2 / z, y: r.y + r.h / 2 - this.size.h / 2 / z, z });
+  }
   fit(objects: Rect[], maxZoom = 1): void {
     const b = boundsOf(objects);
     if (!b) return;

@@ -1,5 +1,5 @@
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { boundsOf, connectorSegment, intersects, patchObject } from '@mirro/shared';
+import { boundsOf, connectorSegment, intersects, patchObject, votesOf } from '@mirro/shared';
 import type { BoardObject, Rect } from '@mirro/shared';
 import type { Camera } from './camera.ts';
 import type { BoardSession } from './session.ts';
@@ -54,6 +54,7 @@ const Shape = memo(function Shape({ store, session, id, selected, editing }: {
 }) {
   const o = useObject(store, id);
   if (!o) return null;
+  const votes = votesOf(o);
   // left/top and no clipping by default: a transform or clip on each of 2,000 shapes gives the browser
   // 2,000 paint nodes to revisit on every pan frame. Only text that may not fit gets clipped.
   const long = o.text.length + (o.text.split('\n').length - 1) * (o.w / 9) > (o.w / 9) * (o.h / 22) * 0.55;
@@ -63,6 +64,7 @@ const Shape = memo(function Shape({ store, session, id, selected, editing }: {
       style={{ left: o.x, top: o.y, width: o.w, height: o.h, ...(o.type === 'text' ? { color: o.color } : { background: o.color }) }}
     >
       {editing ? <Editor session={session} object={o} /> : <span className="obj-text">{o.text || (o.type === 'frame' ? 'Frame' : '')}</span>}
+      {votes > 0 && <b className="votes" title={`${votes} ${votes === 1 ? 'vote' : 'votes'}`}>{votes}</b>}
     </div>
   );
 });

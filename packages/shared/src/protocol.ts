@@ -1,3 +1,5 @@
+import type { Rect } from './model.ts';
+
 /**
  * Binary websocket frames: varint type, then the payload.
  * SYNC carries the standard y-protocols handshake and updates.
@@ -20,7 +22,7 @@ export const MSG = {
 
 export const CLOSE = { UNAUTHORIZED: 4401, FORBIDDEN: 4403, ACCESS_CHANGED: 4409 } as const;
 
-export interface PresenceUpdate { cursor: { x: number; y: number } | null; selection: string[] }
+export interface PresenceUpdate { cursor: { x: number; y: number } | null; selection: string[]; view?: Rect | null }
 export interface PresenceState extends PresenceUpdate { userId: string; name: string; color: string }
 
 export interface AiProgress {

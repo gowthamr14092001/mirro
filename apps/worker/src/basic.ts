@@ -1,3 +1,4 @@
+import { votesOf } from '@mirro/shared';
 import type { Diagram } from '@mirro/shared';
 import type { Engine, Issue } from './engine.ts';
 
@@ -63,11 +64,13 @@ export const basicEngine: Engine = {
   async summary(objects) {
     const frames = objects.filter((o) => o.type === 'frame');
     const notes = objects.filter((o) => o.type !== 'frame' && o.type !== 'connector' && o.text.trim());
+    const top = notes.filter((n) => votesOf(n)).sort((a, b) => votesOf(b) - votesOf(a)).slice(0, 3);
     const points = frames.slice(0, 5).map((f) => {
       const inside = notes.filter((n) => n.x + n.w / 2 > f.x && n.x + n.w / 2 < f.x + f.w && n.y + n.h / 2 > f.y && n.y + n.h / 2 < f.y + f.h);
       return `${f.text || 'Untitled frame'}: ${inside.length} ${inside.length === 1 ? 'item' : 'items'}${inside[0] ? `, such as "${inside[0].text.split('\n')[0]!.slice(0, 80)}"` : ''}`;
     });
     if (!points.length) points.push(...notes.slice(0, 5).map((n) => n.text.split('\n')[0]!.slice(0, 120)));
+    if (top.length) points.unshift(`Most votes: ${top.map((n) => `"${n.text.split('\n')[0]!.slice(0, 60)}" (${votesOf(n)})`).join(', ')}`);
     const actions = notes.filter((n) => /\b(todo|action|must|should|need to|follow up|fix|try|schedule|owner)\b|@\w/i.test(n.text)).slice(0, 9)
       .map((n) => ({ task: n.text.replace(/@\w+/g, '').trim().slice(0, 200), owner: /@(\w+)/.exec(n.text)?.[1] ?? '' }));
     return { title: 'Board summary', points, actions };

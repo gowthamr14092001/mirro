@@ -136,8 +136,10 @@ export async function startSync(port = config.syncPort) {
       const p = JSON.parse(decoding.readVarString(decoder)) as PresenceUpdate;
       const at = p.cursor && Number.isFinite(p.cursor.x) && Number.isFinite(p.cursor.y) ? { x: p.cursor.x, y: p.cursor.y } : null;
       const selection = Array.isArray(p.selection) ? p.selection.filter((s) => typeof s === 'string').slice(0, 200) : [];
+      const v = p.view;
+      const view = v && [v.x, v.y, v.w, v.h].every(Number.isFinite) && v.w > 0 && v.h > 0 ? { x: v.x, y: v.y, w: v.w, h: v.h } : null;
       // Identity always comes from the token, never from the message.
-      room.setPresence(conn, { userId: conn.userId, name: conn.name, color: conn.color, cursor: at, selection });
+      room.setPresence(conn, { userId: conn.userId, name: conn.name, color: conn.color, cursor: at, selection, view });
       return;
     }
     if (type !== MSG.SYNC) return;

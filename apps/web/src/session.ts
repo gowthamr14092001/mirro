@@ -4,7 +4,7 @@ import * as decoding from 'lib0/decoding';
 import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { CLOSE, MSG, atLeast, editsOf, objectsOf, toggleServerEdit } from '@mirro/shared';
-import type { AiProgress, BoardEvent, BoardObject, PresenceState, Role, ServerEdit } from '@mirro/shared';
+import type { AiProgress, BoardEvent, BoardObject, PresenceState, Rect, Role, ServerEdit } from '@mirro/shared';
 import { ApiError, api, getToken, tokenUser } from './api.ts';
 import { DocStore, Signal, StaticStore } from './store.ts';
 
@@ -51,6 +51,8 @@ export class BoardSession {
   peers = new Signal<Record<string, PresenceState>>({});
   instance = new Signal('');
   selection = new Signal<ReadonlySet<string>>(new Set());
+  /** User whose screen this one mirrors. */
+  following = new Signal<string | null>(null);
   editing = new Signal<string | null>(null);
   jobs = new Signal<AiProgress[]>([]);
   edits = new Signal<ServerEdit[]>([]);
@@ -67,6 +69,7 @@ export class BoardSession {
   private retry = 0;
   private closed = false;
   private cursor: { x: number; y: number } | null = null;
+  private view: Rect | null = null;
   private presenceTimer = 0;
 
   constructor(info: BoardInfo) {
@@ -201,11 +204,13 @@ export class BoardSession {
   }
 
   moveCursor(at: { x: number; y: number } | null): void { this.cursor = at && { x: Math.round(at.x), y: Math.round(at.y) }; this.sharePresence(); }
+  /** Not shared while following, or two people following each other would chase forever. */
+  moveView(view: Rect): void { if (this.following.value) return; this.view = view; this.sharePresence(); }
   private sharePresence(): void {
     if (this.presenceTimer) return;
     this.presenceTimer = window.setTimeout(() => {
       this.presenceTimer = 0;
-      if (this.synced) this.send(frame(MSG.PRESENCE, (e) => encoding.writeVarString(e, JSON.stringify({ cursor: this.cursor, selection: [...this.selection.value].slice(0, 200) }))));
+      if (this.synced) this.send(frame(MSG.PRESENCE, (e) => encoding.writeVarString(e, JSON.stringify({ cursor: this.cursor, selection: [...this.selection.value].slice(0, 200), view: this.view }))));
     }, 45);
   }
 

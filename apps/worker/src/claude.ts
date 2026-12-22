@@ -1,6 +1,7 @@
 import Anthropic from '@anthropic-ai/sdk';
 import { zodOutputFormat } from '@anthropic-ai/sdk/helpers/zod';
 import { z } from 'zod';
+import { votesOf } from '@mirro/shared';
 import type { BoardObject } from '@mirro/shared';
 import { config, log } from '@mirro/server-kit';
 import type { Engine } from './engine.ts';
@@ -42,7 +43,8 @@ function describe(objects: BoardObject[]): { text: string; real: Map<string, str
     if (o.type === 'connector') return `${short.get(o.id)} arrow ${short.get(o.from ?? '') ?? '?'} -> ${short.get(o.to ?? '') ?? '?'} ${o.text ? text : ''}`;
     const cx = o.x + o.w / 2, cy = o.y + o.h / 2;
     const home = o.type === 'frame' ? undefined : frames.find((f) => cx > f.x && cx < f.x + f.w && cy > f.y && cy < f.y + f.h);
-    return `${short.get(o.id)} ${o.type} ${text}${home ? ` (in frame ${JSON.stringify(home.text.slice(0, 80))})` : ''}`;
+    const votes = votesOf(o);
+    return `${short.get(o.id)} ${o.type} ${text}${votes ? ` [${votes} votes]` : ''}${home ? ` (in frame ${JSON.stringify(home.text.slice(0, 80))})` : ''}`;
   });
   if (objects.length > MAX_OBJECTS) lines.push(`(the board has ${objects.length} objects; only the first ${MAX_OBJECTS} with text are listed)`);
   return { text: `<board>\n${lines.join('\n').replaceAll('</board>', '')}\n</board>`, real };
@@ -80,7 +82,7 @@ Give the components and the directed connections between them. Use 4 to 14 nodes
 Every node connects to at least one other. For an architecture include clients, services, data stores and caches that the design needs.
 For a process or flow, use one node per step.`),
     summary: (objects) => ask(summary, 'medium', `${describe(objects).text}\n\nSummarise this board for someone who missed the session.
-Give 3 to 6 points covering the main themes, decisions and open questions. Then list the action items the board states or clearly implies,
+Give 3 to 6 points covering the main themes, decisions and open questions. Vote counts show what the group cares about most: lead with that. Then list the action items the board states or clearly implies,
 each starting with a verb. If there are none, return an empty list.`),
     async critique(objects) {
       const { text, real } = describe(objects);

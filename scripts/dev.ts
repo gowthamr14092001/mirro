@@ -2,7 +2,7 @@ import { spawn } from 'node:child_process';
 import { ROOT } from '../packages/server-kit/src/config.ts';
 import { startPostgres } from './postgres.ts';
 
-const own = process.env.DATABASE_URL ? null : await startPostgres(54329, 'dev-db', true);
+const own = process.env.DATABASE_URL ? null : await startPostgres('dev-db', 54329);
 const env = { EVAL_HOOKS: '1', ...process.env, ...(own && { DATABASE_URL: own.url }) } as NodeJS.ProcessEnv;
 const services = spawn(process.execPath, [`${ROOT}scripts/start.ts`], { env, stdio: 'inherit' });
 const web = spawn(process.execPath, [`${ROOT}node_modules/vite/bin/vite.js`, `${ROOT}apps/web`], { env, stdio: 'inherit' });

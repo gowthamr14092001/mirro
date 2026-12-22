@@ -1,15 +1,17 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  ArrowLeft, ArrowUpRight, BringToFront, Circle, Copy, Download, Frame, Hand, History, Maximize, MessageSquare, Minus, MousePointer2, Plus,
-  Redo2, SendToBack, Sparkles, Square, StickyNote, Trash2, Type, Undo2, UserPlus,
+  AlignCenterHorizontal, AlignCenterVertical, AlignEndHorizontal, AlignEndVertical, AlignHorizontalDistributeCenter, AlignStartHorizontal,
+  AlignStartVertical, AlignVerticalDistributeCenter, ArrowLeft, ArrowUpRight, BringToFront, Circle, Copy, Download, Frame, Hand, History, Map as MapIcon, Maximize, MessageSquare, Minus, MousePointer2, Plus,
+  Redo2, SendToBack, Sparkles, Square, StickyNote, ThumbsUp, Trash2, Type, Undo2, UserPlus,
 } from 'lucide-react';
-import { COLORS, PALETTE, boundsOf, insertObject, patchObject, userColor } from '@mirro/shared';
-import type { ServerEdit } from '@mirro/shared';
+import { COLORS, PALETTE, arrange, boundsOf, insertObject, patchObject, userColor, voteKey } from '@mirro/shared';
+import type { Arrangement, ServerEdit } from '@mirro/shared';
 import { ApiError, api, message, signOut } from './api.ts';
 import { Camera } from './camera.ts';
 import { Canvas, paste, removeSelected } from './Canvas.tsx';
 import type { Tool } from './Canvas.tsx';
 import { exportBoard } from './export.ts';
+import { Minimap } from './Minimap.tsx';
 import { AddPerson, People } from './Home.tsx';
 import type { Person } from './Home.tsx';
 import { AiPanel, CommentsPanel, HistoryPanel, VoiceButton, useComments } from './Panels.tsx';
@@ -53,6 +55,7 @@ function Board({ session }: { session: BoardSession }) {
   const [camera] = useState(() => new Camera());
   const [tool, setTool] = useState<Tool>('select');
   const [panel, setPanel] = useState<PanelName | null>(null);
+  const [map, setMap] = useState(() => localStorage.getItem('mirro:map') !== 'off');
   const [sharing, setSharing] = useState(false);
   const [name, setName] = useState(session.info.board.name);
   const [error, setError] = useState('');
@@ -152,7 +155,9 @@ function Board({ session }: { session: BoardSession }) {
           <button className="tool" title="Redo (Ctrl Shift Z)" aria-label="Redo" disabled={!undoable.redo} onClick={() => session.undo.redo()}><Redo2 size={19} /></button>
         </nav>
       )}
-      <Zoom camera={camera} onFit={() => camera.fit((preview?.store ?? session.store).all())} />
+      {map && <Minimap store={preview?.store ?? session.store} camera={camera} onMove={() => session.following.set(null)} />}
+      <Following session={session} camera={camera} />
+      <Zoom camera={camera} map={map} onMap={() => { localStorage.setItem('mirro:map', map ? 'off' : 'on'); setMap(!map); }} onFit={() => camera.fit((preview?.store ?? session.store).all())} />
 
       {preview && <div className="banner" role="status">Viewing "{preview.label}". The live board is unchanged.</div>}
       {lost && <div className="banner banner-bad" role="alert">{lost} <a href="/login">Sign in</a></div>}
@@ -170,6 +175,11 @@ function Board({ session }: { session: BoardSession }) {
   );
 }
 
+const ALIGN: [Arrangement, string, typeof Hand][] = [
+  ['left', 'Align left', AlignStartVertical], ['centre', 'Align centres', AlignCenterVertical], ['right', 'Align right', AlignEndVertical], ['across', 'Space evenly across', AlignHorizontalDistributeCenter],
+  ['top', 'Align top', AlignStartHorizontal], ['middle', 'Align middles', AlignCenterHorizontal], ['bottom', 'Align bottom', AlignEndHorizontal], ['down', 'Space evenly down', AlignVerticalDistributeCenter],
+];
+
 const STATUS = { connecting: 'Connecting…', saving: 'Saving…', saved: 'Saved', offline: 'Offline, changes kept here' } as const;
 function Sync({ session }: { session: BoardSession }) {
   const status = useSignal(session.status);
@@ -183,20 +193,34 @@ function Faces({ session }: { session: BoardSession }) {
   const peers = useSignal(session.peers);
   const people = new Map(Object.values(peers).filter((p) => p.userId !== session.info.user.id).map((p) => [p.userId, p]));
   const shown = [...people.values()].slice(0, 5);
-  const face = (id: string, name: string) => <span key={id} className="face" title={name} style={{ background: userColor(id) }}>{name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase()}</span>;
+  const following = useSignal(session.following);
+  const initials = (name: string) => name.split(/\s+/).map((w) => w[0]).join('').slice(0, 2).toUpperCase();
   return <div className="faces" aria-label={`${people.size + 1} people here`}>
-    {shown.map((p) => face(p.userId, p.name))}{people.size > 5 && <span className="face face-more">+{people.size - 5}</span>}
-    {face(session.info.user.id, session.info.user.name)}
+    {shown.map((p) => <button key={p.userId} className="face" title={`Follow ${p.name}`} aria-label={`Follow ${p.name}`} aria-pressed={following === p.userId} style={{ background: userColor(p.userId) }} onClick={() => session.following.set(following === p.userId ? null : p.userId)}>{initials(p.name)}</button>)}{people.size > 5 && <span className="face face-more">+{people.size - 5}</span>}
+    <span className="face" title={`${session.info.user.name} (you)`} style={{ background: userColor(session.info.user.id) }}>{initials(session.info.user.name)}</span>
   </div>;
 }
 
-function Zoom({ camera, onFit }: { camera: Camera; onFit: () => void }) {
+/** Keeps this screen on what another person is looking at, until either of them leaves or this one moves. */
+function Following({ session, camera }: { session: BoardSession; camera: Camera }) {
+  const userId = useSignal(session.following);
+  const peers = useSignal(session.peers);
+  const peer = userId ? Object.values(peers).find((p) => p.userId === userId) : undefined;
+  const view = Object.values(peers).find((p) => p.userId === userId && p.view)?.view;
+  useEffect(() => { if (view) camera.show(view); }, [camera, view?.x, view?.y, view?.w, view?.h]);
+  useEffect(() => { if (userId && !peer) session.following.set(null); }, [session, userId, peer]);
+  if (!peer) return null;
+  return <div className="following" style={{ borderColor: peer.color }}><span style={{ background: peer.color }} role="status">Following {peer.name}<button className="link" onClick={() => session.following.set(null)}>Stop</button></span></div>;
+}
+
+function Zoom({ camera, map, onMap, onFit }: { camera: Camera; map: boolean; onMap: () => void; onFit: () => void }) {
   const v = useSignal(camera.view);
   return <div className="bar zoom">
     <button className="icon" title="Zoom out" aria-label="Zoom out" onClick={() => camera.zoom(0.8)}><Minus size={16} /></button>
     <button className="zoom-value" title="Zoom to 100%" onClick={() => camera.zoom(1 / v.z)}>{Math.round(v.z * 100)}%</button>
     <button className="icon" title="Zoom in" aria-label="Zoom in" onClick={() => camera.zoom(1.25)}><Plus size={16} /></button>
     <button className="icon" title="Fit everything" aria-label="Fit everything" onClick={onFit}><Maximize size={16} /></button>
+    <button className="icon map-toggle" title="Minimap" aria-label="Minimap" aria-pressed={map} onClick={onMap}><MapIcon size={16} /></button>
   </div>;
 }
 
@@ -223,6 +247,8 @@ function ContextBar({ session, camera, onComment, onAi, onError }: { session: Bo
   const box = boundsOf(objects);
   if (!selection.size || !box || editing) return null;
   const notes = objects.filter((o) => o.type === 'sticky' && o.text.trim());
+  const stickies = objects.filter((o) => o.type === 'sticky');
+  const boxes = objects.filter((o) => o.type !== 'connector');
   const colorable = objects.filter((o) => o.type !== 'connector' && o.type !== 'text');
   const left = Math.min(Math.max((box.x + box.w / 2 - v.x) * v.z, 230), Math.max(230, camera.size.w - 230));
   const above = (box.y - v.y) * v.z - 56;
@@ -232,6 +258,9 @@ function ContextBar({ session, camera, onComment, onAi, onError }: { session: Bo
     const edge = front ? Math.max(...zs) : Math.min(...zs) - objects.length - 1;
     session.act((doc) => [...objects].sort((a, b) => (a.z ?? 0) - (b.z ?? 0)).forEach((o, i) => patchObject(doc, o.id, { z: edge + i + 1 })));
   };
+  const line = (how: Arrangement) => session.act((doc) => arrange(boxes, how).forEach((m) => patchObject(doc, m.id, m.patch)));
+  const vote = voteKey(session.info.user.id);
+  const voted = stickies.length > 0 && stickies.every((o) => o[vote]);
   const cluster = () => {
     onAi();
     api('POST', `/boards/${session.info.board.id}/ai`, { kind: 'cluster', objectIds: notes.slice(0, 400).map((n) => n.id) }).catch((e) => onError(message(e)));
@@ -240,6 +269,10 @@ function ContextBar({ session, camera, onComment, onAi, onError }: { session: Bo
     <div className="context" style={{ transform: `translate(${left}px, ${Math.max(64, top)}px) translateX(-50%)` }} onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
       {session.canEdit && <>
         {colorable.length > 0 && PALETTE.map((c) => <button key={c} className="swatch" style={{ background: c }} title={Object.entries(COLORS).find(([, x]) => x === c)![0]} aria-label={`Colour ${Object.entries(COLORS).find(([, x]) => x === c)![0]}`} onClick={() => session.act((doc) => colorable.forEach((o) => patchObject(doc, o.id, { color: c })))} />)}
+        {stickies.length > 0 && <button className="icon" title={voted ? 'Take back my vote' : 'Vote'} aria-label="Vote" aria-pressed={voted} onClick={() => session.act((doc) => stickies.forEach((o) => patchObject(doc, o.id, { [vote]: voted ? undefined : true })))}><ThumbsUp size={16} /></button>}
+        {boxes.length >= 2 && <Menu label="Align" icon={<AlignStartVertical size={16} />}>
+          {() => <div className="align-grid">{ALIGN.filter(([how]) => boxes.length > 2 || (how !== 'across' && how !== 'down')).map(([how, label, Icon]) => <button key={how} className="icon" title={label} aria-label={label} onClick={() => line(how)}><Icon size={17} /></button>)}</div>}
+        </Menu>}
         {notes.length >= 2 && <button className="btn" onClick={cluster}><Sparkles size={14} />Cluster</button>}
       </>}
       {session.canComment && objects.length === 1 && <button className="icon" title="Comment" aria-label="Comment on this" onClick={onComment}><MessageSquare size={16} /></button>}

@@ -1,7 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { ReactNode } from 'react';
-import { DEFAULT_SIZE, boundsOf, connectorSegment, deleteObjects, insertObject, intersects, newId, patchObject } from '@mirro/shared';
-import type { BoardObject, ObjectType, Rect } from '@mirro/shared';
+import { DEFAULT_SIZE, boundsOf, connectorSegment, deleteObjects, insertObject, intersects, newId, patchObject, scaleInto, snap as snapTo, withoutVotes } from '@mirro/shared';
+import type { BoardObject, Guide, ObjectType, Rect } from '@mirro/shared';
 import type { Camera } from './camera.ts';
 import { Objects } from './Objects.tsx';
 import type { BoardSession } from './session.ts';
@@ -15,8 +15,9 @@ type Handle = 'nw' | 'ne' | 'sw' | 'se';
 type Drag =
   | { kind: 'pan'; last: Point }
   | { kind: 'marquee'; start: Point; base: ReadonlySet<string> }
-  | { kind: 'move'; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; tapped: string | null }
-  | { kind: 'resize'; id: string; handle: Handle; box: Rect }
+  | { kind: 'move'; start: Point; items: { id: string; x: number; y: number }[]; moved: boolean; tapped: string | null; box: Rect | null; others: Rect[] }
+  | { kind: 'resize'; items: BoardObject[]; handle: Handle; box: Rect }
+  | { kind: 'pinch'; gap: number; mid: Point }
   | { kind: 'create'; type: ObjectType; start: Point; from?: string };
 
 const rectOf = (a: Point, b: Point): Rect => ({ x: Math.min(a.x, b.x), y: Math.min(a.y, b.y), w: Math.abs(a.x - b.x), h: Math.abs(a.y - b.y) });
@@ -37,7 +38,7 @@ export function paste(session: BoardSession, source: BoardObject[], offset = 32)
   const ids = new Map(source.map((o) => [o.id, newId()]));
   session.act((doc) => {
     source.forEach((o, i) => insertObject(doc, {
-      ...o, id: ids.get(o.id)!, x: o.x + offset, y: o.y + offset, z: Date.now() + i, createdBy: session.info.user.id,
+      ...withoutVotes(o), id: ids.get(o.id)!, x: o.x + offset, y: o.y + offset, z: Date.now() + i, createdBy: session.info.user.id,
       from: o.from && (ids.get(o.from) ?? o.from), to: o.to && (ids.get(o.to) ?? o.to),
     }));
   });
@@ -56,8 +57,10 @@ export function Canvas({ session, camera, tool, setTool, children }: {
   const drag = useRef<Drag | null>(null);
   const pointer = useRef<Point>({ x: 0, y: 0 });
   const queued = useRef(0);
+  const free = useRef(false);
+  const touches = useRef(new Map<number, Point>());
   const space = useRef(false);
-  const [draft] = useState(() => new Signal<{ rect?: Rect; line?: [Point, Point] } | null>(null));
+  const [draft] = useState(() => new Signal<{ rect?: Rect; line?: [Point, Point]; guides?: Guide[] } | null>(null));
   const [panning, setPanning] = useState(false);
   const preview = useSignal(session.preview);
   const store = preview?.store ?? session.store;
@@ -72,6 +75,7 @@ export function Canvas({ session, camera, tool, setTool, children }: {
     let settle = 0;
     const paint = () => {
       const { x, y, z } = camera.view.value;
+      session.moveView({ x: Math.round(x), y: Math.round(y), w: Math.round(camera.size.w / z), h: Math.round(camera.size.h / z) });
       const w = world.current!;
       // While moving, the browser slides one finished texture. Afterwards it redraws sharp text once.
       w.style.willChange = 'transform';
@@ -87,6 +91,7 @@ export function Canvas({ session, camera, tool, setTool, children }: {
     const stop = camera.view.subscribe(paint);
     const wheel = (e: WheelEvent) => {
       e.preventDefault();
+      session.following.set(null);
       const box = el.getBoundingClientRect();
       const unit = e.deltaMode === 1 ? 16 : 1;
       if (e.ctrlKey || e.metaKey) camera.zoom(Math.exp(-Math.max(-60, Math.min(60, e.deltaY * unit)) * 0.01), e.clientX - box.left, e.clientY - box.top);
@@ -95,7 +100,7 @@ export function Canvas({ session, camera, tool, setTool, children }: {
     };
     el.addEventListener('wheel', wheel, { passive: false });
     return () => { stop(); observer.disconnect(); clearTimeout(settle); el.removeEventListener('wheel', wheel); };
-  }, [camera]);
+  }, [camera, session]);
 
   const at = (e: { clientX: number; clientY: number }): Point => {
     const box = root.current!.getBoundingClientRect();
@@ -120,24 +125,44 @@ export function Canvas({ session, camera, tool, setTool, children }: {
       });
       session.select([...d.base, ...hit.map((o) => o.id)]);
     } else if (d.kind === 'move') {
-      const dx = p.x - d.start.x, dy = p.y - d.start.y;
+      let dx = p.x - d.start.x, dy = p.y - d.start.y;
       if (!d.moved && Math.hypot(dx, dy) * camera.view.value.z < 4) return;
       if (!d.moved) { d.moved = true; session.step(); }
+      // Alt moves freely.
+      const s = d.box && !free.current ? snapTo({ ...d.box, x: d.box.x + dx, y: d.box.y + dy }, d.others, 6 / camera.view.value.z) : null;
+      if (s) { dx += s.dx; dy += s.dy; }
+      draft.set(s?.guides.length ? { guides: s.guides } : null);
       session.write((doc) => { for (const i of d.items) patchObject(doc, i.id, { x: snap(i.x + dx), y: snap(i.y + dy) }); });
     } else if (d.kind === 'resize') {
       const { box, handle } = d;
       const fixed = { x: handle.endsWith('w') ? box.x + box.w : box.x, y: handle.startsWith('n') ? box.y + box.h : box.y };
       const w = Math.max(24, handle.endsWith('w') ? fixed.x - p.x : p.x - fixed.x);
       const h = Math.max(24, handle.startsWith('n') ? fixed.y - p.y : p.y - fixed.y);
-      session.write((doc) => patchObject(doc, d.id, {
-        x: snap(handle.endsWith('w') ? fixed.x - w : fixed.x), y: snap(handle.startsWith('n') ? fixed.y - h : fixed.y), w: snap(w), h: snap(h),
-      }));
+      const to = { x: handle.endsWith('w') ? fixed.x - w : fixed.x, y: handle.startsWith('n') ? fixed.y - h : fixed.y, w, h };
+      session.write((doc) => { for (const m of scaleInto(d.items, box, to)) patchObject(doc, m.id, m.patch); });
     } else if (d.kind === 'create') {
       draft.set(d.type === 'connector' ? { line: [d.start, p] } : d.type === 'sticky' || d.type === 'text' ? null : { rect: rectOf(d.start, p) });
     }
   };
 
+  const pinch = () => {
+    const [a, b] = [...touches.current.values()] as [Point, Point];
+    return { gap: Math.max(1, Math.hypot(a.x - b.x, a.y - b.y)), mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
+    session.following.set(null);
+    if (e.pointerType === 'touch') {
+      touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
+      if (touches.current.size === 2) {
+        // A second finger turns whatever the first was doing into pan and zoom.
+        if (queued.current) { cancelAnimationFrame(queued.current); queued.current = 0; }
+        draft.set(null);
+        root.current!.setPointerCapture(e.pointerId);
+        drag.current = { kind: 'pinch', ...pinch() };
+        return;
+      }
+    }
     if (e.button === 2 || drag.current) return;
     const start = at(e);
     pointer.current = start;
@@ -152,9 +177,9 @@ export function Canvas({ session, camera, tool, setTool, children }: {
     const handle = (e.target as HTMLElement).dataset.handle as Handle | undefined;
     const id = idAt(e);
     if (editable && handle) {
-      const o = session.selected()[0]!;
+      const items = session.selected().filter((o) => o.type !== 'connector');
       session.step();
-      drag.current = { kind: 'resize', id: o.id, handle, box: { x: o.x, y: o.y, w: o.w, h: o.h } };
+      drag.current = { kind: 'resize', items, handle, box: boundsOf(items)! };
     } else if (editable && tool !== 'select') {
       const hit = id ? session.store.get(id) : undefined;
       drag.current = { kind: 'create', type: tool, start, from: tool === 'connector' && hit && hit.type !== 'connector' ? hit.id : undefined };
@@ -163,8 +188,11 @@ export function Canvas({ session, camera, tool, setTool, children }: {
       if (e.shiftKey) { const next = new Set(session.selection.value); if (had) next.delete(id); else next.add(id); session.select(next); return; }
       if (!had) session.select([id]);
       if (!editable) return;
-      const items = withContents(session, session.selection.value).map((o) => ({ id: o.id, x: o.x, y: o.y }));
-      drag.current = { kind: 'move', start, items, moved: false, tapped: had ? id : null };
+      const items = withContents(session, session.selection.value);
+      const moving = new Set(items.map((o) => o.id));
+      const a = camera.toBoard(0, 0), b = camera.toBoard(camera.size.w, camera.size.h);
+      const others = session.store.all().filter((o) => o.type !== 'connector' && !moving.has(o.id) && intersects(o, rectOf(a, b)));
+      drag.current = { kind: 'move', start, items, moved: false, tapped: had ? id : null, box: boundsOf(items.filter((o) => o.type !== 'connector')), others };
     } else {
       const base = e.shiftKey ? session.selection.value : new Set<string>();
       session.select(base);
@@ -173,20 +201,31 @@ export function Canvas({ session, camera, tool, setTool, children }: {
   };
 
   const onPointerMove = (e: React.PointerEvent) => {
+    free.current = e.altKey;
+    if (touches.current.has(e.pointerId)) touches.current.set(e.pointerId, { x: e.clientX, y: e.clientY });
     pointer.current = at(e);
     session.moveCursor(pointer.current);
     const d = drag.current;
     if (!d) return;
+    if (d.kind === 'pinch') {
+      if (touches.current.size < 2) return;
+      const now = pinch(), box = root.current!.getBoundingClientRect();
+      camera.pan(now.mid.x - d.mid.x, now.mid.y - d.mid.y);
+      camera.zoom(now.gap / d.gap, now.mid.x - box.left, now.mid.y - box.top);
+      Object.assign(d, now);
+      return;
+    }
     if (d.kind === 'pan') { camera.pan(e.clientX - d.last.x, e.clientY - d.last.y); d.last = { x: e.clientX, y: e.clientY }; return; }
     queued.current ||= requestAnimationFrame(apply);
   };
 
   const onPointerUp = (e: React.PointerEvent) => {
+    touches.current.delete(e.pointerId);
     const d = drag.current;
     if (!d) return;
     pointer.current = at(e);
     if (queued.current) cancelAnimationFrame(queued.current);
-    if (d.kind !== 'pan') apply();
+    if (d.kind !== 'pan' && d.kind !== 'pinch') apply();
     drag.current = null;
     draft.set(null);
     setPanning(false);
@@ -280,11 +319,15 @@ export function Canvas({ session, camera, tool, setTool, children }: {
   );
 }
 
-function Draft({ draft, camera }: { draft: Signal<{ rect?: Rect; line?: [Point, Point] } | null>; camera: Camera }) {
+function Draft({ draft, camera }: { draft: Signal<{ rect?: Rect; line?: [Point, Point]; guides?: Guide[] } | null>; camera: Camera }) {
   const d = useSignal(draft);
   const v = useSignal(camera.view);
   if (!d) return null;
   const s = (p: Point) => ({ x: (p.x - v.x) * v.z, y: (p.y - v.y) * v.z });
+  if (d.guides) return <svg className="draft-line guides">{d.guides.map((g, i) => {
+    const [a, b] = g.axis === 'x' ? [s({ x: g.at, y: g.from }), s({ x: g.at, y: g.to })] : [s({ x: g.from, y: g.at }), s({ x: g.to, y: g.at })];
+    return <line key={i} x1={a.x} y1={a.y} x2={b.x} y2={b.y} />;
+  })}</svg>;
   if (d.line) { const [a, b] = d.line.map(s) as [Point, Point]; return <svg className="draft-line"><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} /></svg>; }
   if (!d.rect) return null;
   const p = s(d.rect);
@@ -308,7 +351,7 @@ function Overlay({ session, camera, editable }: { session: BoardSession; camera:
       })}
       {box && !editing && (
         <div className="selection" style={place(box)}>
-          {editable && selection.size === 1 && (['nw', 'ne', 'sw', 'se'] as const).map((h) => <i key={h} className={`handle handle-${h}`} data-handle={h} />)}
+          {editable && (['nw', 'ne', 'sw', 'se'] as const).map((h) => <i key={h} className={`handle handle-${h}`} data-handle={h} />)}
         </div>
       )}
       {Object.entries(peers).map(([id, p]) => p.cursor && (

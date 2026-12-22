@@ -1,10 +1,19 @@
 import { existsSync } from 'node:fs';
+import { createServer } from 'node:net';
+import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
 import EmbeddedPostgres from 'embedded-postgres';
 
+const freePort = () => new Promise<number>((resolve) => {
+  const s = createServer().listen(0, '127.0.0.1', () => { const { port } = s.address() as AddressInfo; s.close(() => resolve(port)); });
+});
+
 /** A real Postgres for development and tests on machines without one. Data lives outside the repo. */
-export async function startPostgres(port: number, name: string, persistent: boolean) {
-  const databaseDir = `${process.env.LOCALAPPDATA ?? `${homedir()}/.cache`}/mirro/${name}`;
+/** With no fixed port it is throwaway: own port and folder, so an interrupted test run cannot block the next. */
+export async function startPostgres(name: string, fixedPort?: number) {
+  const persistent = fixedPort !== undefined;
+  const port = fixedPort ?? (await freePort());
+  const databaseDir = `${process.env.LOCALAPPDATA ?? `${homedir()}/.cache`}/mirro/${persistent ? name : `${name}-${process.pid}`}`;
   const pg = new EmbeddedPostgres({
     databaseDir, port, user: 'mirro', password: 'mirro', persistent,
     initdbFlags: ['--encoding=UTF8', '--locale=C'], onLog: () => {}, onError: () => {},

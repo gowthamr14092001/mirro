@@ -34,6 +34,7 @@ A board is one Yjs document: `objects` is a map from id to a nested map of field
 | change different fields (one moves, one recolours) | Both changes stay |
 | type in the same note | Merged character by character |
 | set the same field (both move it) | One value wins, the same one everywhere. Yjs orders concurrent writes by client id, not by clock, so wrong clocks do not matter |
+| vote on the same note | Both votes count: each person writes their own key (`v:{user id}`), where a shared counter would lose one |
 | edit and delete the same object | The delete wins; undo brings it back |
 
 REST text edits are turned into the smallest insert and delete (`setText` in `packages/shared/src/doc.ts`), so a `PATCH` does not wipe what someone is typing. A connector whose shape vanished falls back to its stored line.
@@ -108,4 +109,4 @@ erDiagram
 
 ## Next
 
-Email notifications, resizing several objects together, pinch to zoom, and moving old versions to object storage.
+Email notifications, editing an existing diagram by instruction, and moving old versions to object storage.
