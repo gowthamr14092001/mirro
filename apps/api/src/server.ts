@@ -1,5 +1,6 @@
 import { existsSync } from 'node:fs';
 import Fastify from 'fastify';
+import compress from '@fastify/compress';
 import rateLimit from '@fastify/rate-limit';
 import fastifyStatic from '@fastify/static';
 import { ZodError } from 'zod';
@@ -18,6 +19,8 @@ export async function startApi(port = config.port) {
   const app = Fastify({ trustProxy: true, bodyLimit: 8 * 1024 * 1024, forceCloseConnections: true });
   const bus = await createBus();
   await app.register(rateLimit, { global: false });
+  // Script, styles and board JSON shrink to about a third, which decides the load time on a real connection.
+  await app.register(compress, { encodings: ['gzip'] });
 
   // An empty JSON body is fine for POSTs that need none.
   app.removeContentTypeParser('application/json');

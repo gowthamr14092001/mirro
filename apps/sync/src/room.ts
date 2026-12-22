@@ -29,7 +29,7 @@ export class ServerOrigin {
 /** Transaction origin for data that is already in Postgres. */
 const STORED = Symbol('stored');
 
-const FLUSH_MS = 15, PRESENCE_MS = 40, IDLE_MS = 30_000, RESYNC_MS = 20_000, PRESENCE_TTL = 12_000;
+const FLUSH_MS = 15, PRESENCE_MS = 40, IDLE_MS = 30_000, RESYNC_MS = 20_000, ACCESS_MS = 10_000, PRESENCE_TTL = 12_000;
 const MAX_BUFFERED = 16 * 1024 * 1024;
 
 type BusMessage =
@@ -67,6 +67,7 @@ export class Room {
   private unsubscribe: () => void = () => {};
   private timer: NodeJS.Timeout | null = null;
   private resyncAt = Date.now();
+  private accessAt = Date.now();
   closed = false;
 
   constructor(id: string, bus: Bus, onEmpty: () => void) {
@@ -119,7 +120,12 @@ export class Room {
   /** Resolves once everything applied so far is committed to Postgres. */
   persisted(): Promise<void> {
     if (!this.pending.length && !this.flushing) return Promise.resolve();
-    return new Promise((resolve) => { this.waiters.push(resolve); this.scheduleFlush(); });
+    return new Promise((resolve) => {
+      this.waiters.push(resolve);
+      // Someone is waiting, so do not hold the batch open. Writes that arrive meanwhile form the next batch.
+      if (this.flushTimer && !this.retryMs) { clearTimeout(this.flushTimer); this.flushTimer = null; }
+      if (this.flushing || this.retryMs) this.scheduleFlush(); else void this.flush();
+    });
   }
 
   flush(): Promise<void> {
@@ -292,10 +298,13 @@ export class Room {
     for (const [id, p] of this.remotePresence) {
       if (now - p.at > PRESENCE_TTL) { this.remotePresence.delete(id); this.queuePresence(id, null, false); }
     }
+    // The message that announces a change can get lost, so removed access never lasts longer than this.
+    const cutOff = !this.bus.connected();
+    if (this.conns.size && (cutOff || now - this.accessAt > ACCESS_MS)) { this.accessAt = now; await this.recheckAccess(); }
     if (clustered()) {
       const mine = Object.fromEntries([...this.conns].filter((c) => c.presence).map((c) => [c.id, c.presence]));
       if (Object.keys(mine).length) this.sharePresence(mine);
-      if (now - this.resyncAt > RESYNC_MS) await this.resync();
+      if (cutOff || now - this.resyncAt > RESYNC_MS) await this.resync();
     }
     if (this.dirtySinceVersion) {
       const saved = await autoVersion(this.id, this.doc).catch(() => false);

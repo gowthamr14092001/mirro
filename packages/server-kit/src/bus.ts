@@ -12,6 +12,8 @@ export interface Bus {
   subscribe(topic: string, handler: (message: any) => void): Promise<() => void>;
   /** Called after the connection was lost and re-established, when messages may have been missed. */
   onReconnect(handler: () => void): void;
+  /** False while messages are certainly being missed. */
+  connected(): boolean;
   /** Largest message, in bytes, that may be published. */
   maxBytes: number;
   close(): Promise<void>;
@@ -40,20 +42,27 @@ class Topics {
 }
 
 function redisBus(url: string): Bus {
-  const pub = new Redis(url), sub = new Redis(url);
+  // While Redis is away, publishing fails at once and subscriptions wait. Boards keep working meanwhile:
+  // rooms re-read Postgres on a timer, and again when Redis is back.
+  const pub = new Redis(url, { enableOfflineQueue: false });
+  const sub = new Redis(url, { maxRetriesPerRequest: null, autoResubscribe: false });
   const topics = new Topics();
-  let ready = false;
   for (const c of [pub, sub]) c.on('error', (e: Error) => log('bus', 'redis error', { error: e.message }));
   sub.on('message', (channel: string, raw: string) => topics.emit(channel.slice(6), raw));
-  sub.on('ready', () => { if (ready) topics.reconnected.forEach((f) => f()); ready = true; });
+  sub.on('ready', () => {
+    const names = [...topics.handlers.keys()].map((t) => `mirro:${t}`);
+    if (names.length) void sub.subscribe(...names).then(() => topics.reconnected.forEach((f) => f()), () => {});
+  });
   return {
     maxBytes: 512_000,
     async publish(topic, message) { await pub.publish(`mirro:${topic}`, JSON.stringify(message)); },
     async subscribe(topic, fn) {
-      if (topics.add(topic, fn)) await sub.subscribe(`mirro:${topic}`);
+      // Not connected: 'ready' subscribes to everything listed here.
+      if (topics.add(topic, fn) && sub.status === 'ready') await sub.subscribe(`mirro:${topic}`).catch(() => {});
       return () => { if (topics.remove(topic, fn)) void sub.unsubscribe(`mirro:${topic}`).catch(() => {}); };
     },
     onReconnect: (fn) => void topics.reconnected.add(fn),
+    connected: () => pub.status === 'ready' && sub.status === 'ready',
     async close() { pub.disconnect(); sub.disconnect(); },
   };
 }
@@ -61,7 +70,7 @@ function redisBus(url: string): Bus {
 /** Same contract over LISTEN/NOTIFY, so a small deployment needs no Redis. */
 async function postgresBus(): Promise<Bus> {
   const topics = new Topics();
-  let client: pg.Client, closed = false;
+  let client: pg.Client, closed = false, listening = false;
   const connect = async () => {
     client = new pg.Client({ connectionString: config.databaseUrl, keepAlive: true });
     client.on('notification', (n) => {
@@ -73,12 +82,14 @@ async function postgresBus(): Promise<Bus> {
     const retry = () => {
       if (closed || lost) return;
       lost = true;
+      listening = false;
       setTimeout(() => connect().then(() => topics.reconnected.forEach((f) => f()), () => { lost = false; retry(); }), 1000);
     };
     client.on('error', retry);
     client.on('end', retry);
     await client.connect();
     await client.query('listen mirro');
+    listening = true;
   };
   await connect();
   return {
@@ -86,6 +97,7 @@ async function postgresBus(): Promise<Bus> {
     async publish(topic, message) { await pool.query(`select pg_notify('mirro', $1)`, [`${topic} ${JSON.stringify(message)}`]); },
     async subscribe(topic, fn) { topics.add(topic, fn); return () => void topics.remove(topic, fn); },
     onReconnect: (fn) => void topics.reconnected.add(fn),
+    connected: () => listening,
     async close() { closed = true; await client.end().catch(() => {}); },
   };
 }

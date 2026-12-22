@@ -40,7 +40,7 @@ docker compose up -d --build
 DOMAIN=board.example.com docker compose --profile tls up -d   # adds HTTPS
 ```
 
-In `.env`, set `JWT_SECRET`, `INTERNAL_SECRET` and `ANTHROPIC_API_KEY`, and add `POSTGRES_PASSWORD`. Compose sets `DATABASE_URL` and `REDIS_URL` itself.
+In `.env`, set `JWT_SECRET`, `INTERNAL_SECRET` and `ANTHROPIC_API_KEY`, and `POSTGRES_PASSWORD`. Compose sets `DATABASE_URL` and `REDIS_URL` itself.
 
 On a host that runs a single container, use the same image as is: its default command starts every service as separate processes. Set the variables in [.env.example](.env.example).
 
@@ -49,6 +49,7 @@ On a host that runs a single container, use the same image as is: its default co
 ```bash
 npm test                  # unit, plus the whole system: api, 2 sync instances, worker, Postgres
 npm run build && npm run test:e2e    # real browsers, including six editing at once
+npm run ai:check                     # asks the real model for all four AI results; needs ANTHROPIC_API_KEY
 npm run load -- https://your-deployment 20   # 20 live editors plus REST writers, then compares every copy
 ```
 
@@ -105,6 +106,7 @@ Send `Authorization: Bearer <token>`. A write returns after it is committed to P
 |---|---|---|
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Architecture, implementation, tests and documentation of the first version, from the challenge brief |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Snapping, group resize, alignment, pinch zoom, minimap, follow, voting |
+| 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Review against the evaluation checklist: compression, faster REST writes, Redis outages, access re-checks, voice test, AI check script |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Visual redesign: sign-in, home page with board thumbnails, tool dock, note style, empty board |
 
 The product itself calls Claude (`claude-opus-5-6` by default) from the AI worker.

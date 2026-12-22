@@ -43,7 +43,7 @@ REST text edits are turned into the smallest insert and delete (`setText` in `pa
 
 ## How snapshots and updates are stored
 
-- `board_updates` is an append-only log. A sync server batches edits for 15 ms, merges them and inserts one row.
+- `board_updates` is an append-only log. A sync server batches edits for 15 ms, or less when a REST call is waiting, merges them and inserts one row.
 - `board_snapshots` holds one compacted state per board.
 - **A board is its snapshot plus every remaining row, in any order.** Yjs updates commute and applying one twice does nothing, which makes the rest simple.
 
@@ -71,11 +71,11 @@ Text on the board is untrusted input to the model. It is sent marked as data, th
 
 ## Two sync instances
 
-Instances never talk directly. After committing a row, an instance publishes it, and the others apply it to their copy. Publishing after the commit, and subscribing before loading, means a joining instance sees each update in Postgres or on the bus. The bus may lose messages: every instance also re-reads the board from Postgres every 20 seconds and after a bus reconnect. REST calls for one board go to one instance, so a read sees the write before it.
+Instances never talk directly. After committing a row, an instance publishes it, and the others apply it to their copy. Publishing after the commit, and subscribing before loading, means a joining instance sees each update in Postgres or on the bus. The bus may lose messages: every instance also re-reads the board from Postgres every 20 seconds, every 3 seconds while the bus is down, and after it reconnects. Without Redis, boards still open and save; people on different instances just see each other's edits a few seconds late, without cursors. REST calls for one board go to one instance, so a read sees the write before it.
 
 ## Permissions
 
-Someone's role on a board is the higher of their workspace role and their board role. It is checked on every REST call and when a websocket opens. The sync server ignores document messages from viewers and commenters, whatever the client sends. When access changes, the affected sockets are closed at once. Names on cursors come from the token and cannot be faked. A board you cannot see answers 404.
+Someone's role on a board is the higher of their workspace role and their board role. It is checked on every REST call and when a websocket opens. The sync server ignores document messages from viewers and commenters, whatever the client sends. When access changes, the affected sockets are closed at once; roles of open sockets are also re-checked every 10 seconds, in case that message is lost. Names on cursors come from the token and cannot be faked. A board you cannot see answers 404.
 
 ## Data model
 

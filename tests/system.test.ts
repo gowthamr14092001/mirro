@@ -32,6 +32,15 @@ describe.concurrent('evaluation hooks', () => {
   });
 });
 
+it('compresses board data', async () => {
+  const s = await session();
+  const objects = Array.from({ length: 50 }, (_, i) => ({ type: 'sticky', x: i, y: 0, text: 'a note' }));
+  await call(s.editor_token, 'POST', `/boards/${s.board_id}/objects/batch`, { objects });
+  const res = await fetch(`${stack.url}/api/boards/${s.board_id}/objects`, { headers: { authorization: `Bearer ${s.viewer_token}` } });
+  expect(res.headers.get('content-encoding')).toBe('gzip');
+  expect(((await res.json()) as any).objects).toHaveLength(50);
+});
+
 describe.concurrent('permissions', () => {
   it('enforces every role on REST', async () => {
     const s = await session();
@@ -73,6 +82,14 @@ describe.concurrent('permissions', () => {
     await call(s.owner_token, 'DELETE', `/boards/${s.board_id}/people/${people.find((p: any) => p.role === 'editor').id}`);
     await until('the editor to be disconnected', () => editor.closeCode === 4403);
   });
+
+  it('takes write access away even when the message about it is lost', async () => {
+    const s = await session();
+    const editor = await new Peer(stack.url, s.board_id, s.editor_token).connect();
+    // Straight in the database, so nobody announces it.
+    await db.query(`update board_members set role = 'viewer' where board_id = $1 and role = 'editor'`, [s.board_id]);
+    await until('the editor to be disconnected', () => editor.closeCode === 4409, 16_000);
+  }, 25_000);
 
   it('lets share links grant a role once, never lower one, and stop working when revoked', async () => {
     const s = await session();

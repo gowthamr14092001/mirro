@@ -78,3 +78,29 @@ test('two fingers zoom', async ({ browser, baseURL }) => {
   await touch('touchEnd', 0);
   await expect(page.locator('.zoom-value')).toHaveText('200%');
 });
+
+test('dictated sentences become notes for everyone', async ({ browser, baseURL }) => {
+  const s = await newSession(baseURL!);
+  const context = await browser.newContext();
+  // Stands in for the browser's speech service, which needs a microphone and the internet.
+  await context.addInitScript(() => {
+    (window as any).SpeechRecognition = (window as any).webkitSpeechRecognition = class {
+      onresult?: (e: unknown) => void;
+      onend?: () => void;
+      start() {
+        const results = ['deploys are slow', 'pairing helped'].map((transcript) => Object.assign([{ transcript }], { isFinal: true }));
+        setTimeout(() => this.onresult?.({ resultIndex: 0, results }), 50);
+      }
+      stop() { this.onend?.(); }
+      abort() {}
+    };
+  });
+  const speaker = await context.newPage();
+  await speaker.goto(`/board/${s.board_id}?token=${s.editor_token}`);
+  await expect(speaker.getByTestId('sync-status')).toHaveAttribute('data-status', 'saved');
+  const other = await openAs(browser, s, 'viewer');
+  await speaker.getByRole('button', { name: 'Dictate sticky notes' }).click();
+  await expect(other.locator('[data-type=sticky]')).toHaveText(['Deploys are slow', 'Pairing helped']);
+  await speaker.getByRole('button', { name: 'Stop dictating' }).click();
+  await expect(speaker.getByRole('button', { name: 'Dictate sticky notes' })).toBeVisible();
+});

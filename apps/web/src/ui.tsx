@@ -49,7 +49,7 @@ export function Notifications({ session }: { session?: BoardSession }) {
   const load = useCallback(() => { api('GET', '/notifications').then((r) => setItems(r.notifications), () => {}); }, []);
   useEffect(() => {
     load();
-    const timer = setInterval(() => { if (!document.hidden) load(); }, 30_000);
+    const timer = setInterval(() => { if (!document.hidden) load(); }, 10_000);
     const stop = session?.onEvent((e) => { if (e.type === 'notification') load(); });
     return () => { clearInterval(timer); stop?.(); };
   }, [load, session]);

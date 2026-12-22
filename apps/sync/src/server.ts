@@ -105,7 +105,11 @@ export async function startSync(port = config.syncPort) {
 
   /* ---------- websocket: browsers ---------- */
 
-  const wss = new WebSocketServer({ server: http, maxPayload: MAX_MESSAGE });
+  const wss = new WebSocketServer({
+    server: http, maxPayload: MAX_MESSAGE,
+    // Compresses the first copy of a big board. Small edits and cursors stay as they are, and no memory is held per person.
+    perMessageDeflate: { threshold: 8192, serverNoContextTakeover: true, clientNoContextTakeover: true },
+  });
 
   const join = async (ws: WebSocket, boardId: string, token: string): Promise<{ room: Room; conn: Conn } | null> => {
     const userId = await verifyToken(token);

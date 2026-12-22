@@ -11,6 +11,7 @@ x-app: &app
     INTERNAL_SECRET: ${INTERNAL_SECRET:?set INTERNAL_SECRET}
     ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
     AI_MODEL: ${AI_MODEL:-}
+    AI_DAILY_LIMIT: ${AI_DAILY_LIMIT:-300}
     EVAL_HOOKS: ${EVAL_HOOKS:-0}
   depends_on: &ready
     migrate: { condition: service_completed_successfully }
