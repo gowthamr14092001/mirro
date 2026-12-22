@@ -1,0 +1,58 @@
+# docker compose up --build, with JWT_SECRET, INTERNAL_SECRET and POSTGRES_PASSWORD in .env
+x-app: &app
+  build: .
+  image: mirro
+  restart: unless-stopped
+  environment: &env
+    DATABASE_URL: postgres://mirro:${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD}@postgres:5432/mirro
+    REDIS_URL: redis://redis:6379
+    SYNC_URLS: http://sync-1:8081,http://sync-2:8081
+    JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET}
+    INTERNAL_SECRET: ${INTERNAL_SECRET:?set INTERNAL_SECRET}
+    ANTHROPIC_API_KEY: ${ANTHROPIC_API_KEY:-}
+    AI_MODEL: ${AI_MODEL:-}
+    EVAL_HOOKS: ${EVAL_HOOKS:-0}
+  depends_on: &ready
+    migrate: { condition: service_completed_successfully }
+    redis: { condition: service_healthy }
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment: { POSTGRES_USER: mirro, POSTGRES_DB: mirro, POSTGRES_PASSWORD: "${POSTGRES_PASSWORD}" }
+    volumes: [db:/var/lib/postgresql/data]
+    healthcheck: { test: pg_isready -U mirro, interval: 2s, retries: 30 }
+  redis:
+    image: redis:8-alpine
+    restart: unless-stopped
+    healthcheck: { test: redis-cli ping, interval: 2s, retries: 30 }
+  migrate:
+    <<: *app
+    restart: "no"
+    command: node packages/server-kit/src/migrate.ts
+    depends_on: { postgres: { condition: service_healthy } }
+  api:
+    <<: *app
+    command: node apps/api/src/server.ts
+    ports: ["${PORT:-8080}:8080"]
+  sync-1:
+    <<: *app
+    command: node apps/sync/src/server.ts
+    environment: { <<: *env, INSTANCE_NAME: sync-1 }
+  sync-2:
+    <<: *app
+    command: node apps/sync/src/server.ts
+    environment: { <<: *env, INSTANCE_NAME: sync-2 }
+  worker:
+    <<: *app
+    command: node apps/worker/src/server.ts
+  # docker compose --profile tls up, with DOMAIN set: HTTPS with an automatic certificate.
+  caddy:
+    image: caddy:2-alpine
+    profiles: [tls]
+    restart: unless-stopped
+    command: caddy reverse-proxy --from ${DOMAIN:-localhost} --to api:8080
+    ports: ["80:80", "443:443"]
+    volumes: [caddy:/data]
+volumes: { db: {}, caddy: {} }

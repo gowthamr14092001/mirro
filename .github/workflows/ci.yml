@@ -1,0 +1,58 @@
+name: CI
+on:
+  push: { branches: [main] }
+  pull_request:
+permissions: { contents: read }
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm run build
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        # The same suites over both ways the sync instances can talk to each other.
+        include:
+          - { bus: postgres, redis: '' }
+          - { bus: redis, redis: 'redis://127.0.0.1:6379' }
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env: { POSTGRES_USER: mirro, POSTGRES_PASSWORD: mirro, POSTGRES_DB: mirro }
+        ports: ['5432:5432']
+        options: --health-cmd "pg_isready -U mirro" --health-interval 2s --health-retries 30
+      redis:
+        image: redis:8-alpine
+        ports: ['6379:6379']
+    env:
+      TEST_DATABASE_URL: postgres://mirro:mirro@127.0.0.1:5432/mirro
+      REDIS_URL: ${{ matrix.redis }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: npm ci
+      - run: npm run build
+      - run: npm test
+      - run: npx playwright install --with-deps chromium
+      - run: npx playwright test --project=features
+  docker:
+    runs-on: ubuntu-latest
+    env: { POSTGRES_PASSWORD: ci-only, JWT_SECRET: ci-only-jwt-secret-value, INTERNAL_SECRET: ci-only-internal-secret, EVAL_HOOKS: '1' }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 24, cache: npm }
+      - run: docker compose up -d --build
+      - run: timeout 60 sh -c 'until curl -fs localhost:8080/healthz; do sleep 1; done'
+      - run: npm ci --ignore-scripts
+      - run: node scripts/load.ts http://127.0.0.1:8080 20
+      - if: failure()
+        run: docker compose logs --tail 100

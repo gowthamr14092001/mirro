@@ -53,7 +53,7 @@ function Composer({ people, placeholder, onSend, autoFocus }: { people: Member[]
         }} />
       {matches.length > 0 && <ul className="mentions">{matches.map((p) => <li key={p.id}><button type="button" onClick={() => pick(p)}>@{p.name}</button></li>)}</ul>}
       {error && <p className="error" role="alert">{error}</p>}
-      <button className="btn" disabled={busy || !body.trim()}>Comment</button>
+      <button className="btn" disabled={busy || !body.trim()}>{placeholder === 'Reply' ? 'Reply' : 'Comment'}</button>
     </form>
   );
 }
