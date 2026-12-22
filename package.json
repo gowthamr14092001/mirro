@@ -1,0 +1,56 @@
+{
+  "name": "mirro",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=24"
+  },
+  "workspaces": [
+    "packages/*",
+    "apps/*"
+  ],
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "build": "npm run build -w @mirro/web",
+    "start": "node scripts/start.ts",
+    "migrate": "node packages/server-kit/src/migrate.ts",
+    "seed": "node scripts/seed.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json",
+    "test": "vitest run",
+    "test:e2e": "playwright test",
+    "load": "node scripts/load.ts"
+  },
+  "dependencies": {
+    "@anthropic-ai/sdk": "^1.24.0",
+    "@dagrejs/dagre": "^3.1.5",
+    "@fastify/rate-limit": "^11.3.1",
+    "@fastify/static": "^11.0.0",
+    "fastify": "^5.12.10",
+    "ioredis": "^6.2.0",
+    "jose": "^6.3.1",
+    "lib0": "^0.2.121",
+    "pg": "^8.23.1",
+    "ws": "^8.23.4",
+    "y-protocols": "^1.0.7",
+    "yjs": "^13.6.33",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.66.1",
+    "@types/node": "^26.6.12",
+    "@types/pg": "^8.23.1",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@types/ws": "^8.18.2",
+    "@vitejs/plugin-react": "^6.3.1",
+    "embedded-postgres": "^19.0.0-beta.20",
+    "jspdf": "^4.2.1",
+    "lucide-react": "^1.95.0",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vitest": "^5.1.2",
+    "y-indexeddb": "^9.0.12"
+  }
+}
