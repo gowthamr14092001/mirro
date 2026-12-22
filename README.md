@@ -59,7 +59,7 @@ Measured on a 12-core Windows laptop, headless Chromium without a GPU:
 | Check | Result |
 |---|---|
 | 25 editors and 25 REST writers on 2 instances, 875 edits | none lost, all copies identical, 1.6 s |
-| 2,000-object board, new browser profile, until drawn | median 0.45 s over 68 loads, worst 1.7 s |
+| 2,000-object board, fresh browser, from request sent to everything drawn | median 0.53 s over 34 loads, worst 1.2 s |
 | Panning 2,000 objects, median time per frame | 18 ms with all in view, 17 ms zoomed in |
 | Sync instance killed during editing | nothing lost, the other instance took over |
 
