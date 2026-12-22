@@ -1,28 +1,54 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { LogOut, Plus, Trash2, Users } from 'lucide-react';
 import { ROLES, TEMPLATES, atLeast, templateObjects } from '@mirro/shared';
-import type { Role, TemplateId } from '@mirro/shared';
+import type { BoardObject, Role, TemplateId } from '@mirro/shared';
 import { ago, api, message, signOut } from './api.ts';
-import { Dialog, Notifications } from './ui.tsx';
+import { drawMini } from './mini.ts';
+import { Dialog, Logo, Notifications } from './ui.tsx';
 
 interface Workspace { id: string; name: string; role: Role }
 interface Board { id: string; name: string; workspaceId: string; updatedAt: string; role: Role }
 
+/** A small live picture of a board, fetched when it scrolls into view. */
+function Thumb({ boardId, objects }: { boardId?: string; objects?: BoardObject[] }) {
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [empty, setEmpty] = useState(false);
+  useEffect(() => {
+    const el = ref.current!;
+    const draw = (list: BoardObject[]) => setEmpty(!drawMini(el, list, el.clientWidth, el.clientHeight, true));
+    if (objects) { draw(objects); return; }
+    const seen = new IntersectionObserver(([entry]) => {
+      if (!entry!.isIntersecting) return;
+      seen.disconnect();
+      api('GET', `/boards/${boardId}/objects`).then((r) => { if (ref.current) draw(r.objects); }, () => {});
+    });
+    seen.observe(el);
+    return () => seen.disconnect();
+  }, [boardId, objects]);
+  return <span className="thumb"><canvas ref={ref} aria-hidden="true" />{empty && <em>Nothing on it yet</em>}</span>;
+}
+
+type Start = TemplateId | 'blank';
+const picture = (id: TemplateId) => templateObjects(id).map((o, i) => ({ ...o, id: String(i) }) as BoardObject);
+const PICTURES = { retro: picture('retro'), journey: picture('journey') };
+const greeting = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 18 ? 'Good afternoon' : 'Good evening'; };
+
 export function Home() {
+  const [me, setMe] = useState('');
   const [data, setData] = useState<{ workspaces: Workspace[]; boards: Board[] } | null>(null);
   const [error, setError] = useState('');
-  const [creating, setCreating] = useState<Workspace | null>(null);
+  const [creating, setCreating] = useState<{ workspace: Workspace; start: Start } | null>(null);
   const [members, setMembers] = useState<Workspace | null>(null);
   const load = useCallback(() => {
     api('GET', '/workspaces').then(setData, (e) => { if (e.status === 401) signOut(); else setError(message(e)); });
   }, []);
-  useEffect(() => { document.title = 'Boards · Mirro'; load(); }, [load]);
+  useEffect(() => { document.title = 'Boards · Mirro'; load(); api('GET', '/me').then((r) => setMe(r.user.name.split(' ')[0]), () => {}); }, [load]);
   const guest = data?.boards.filter((b) => !data.workspaces.some((w) => w.id === b.workspaceId)) ?? [];
   const list = (boards: Board[]) => (
     <ul className="boards">
       {boards.map((b) => (
         <li key={b.id}>
-          <a href={`/board/${b.id}`}><strong>{b.name}</strong><span>Edited {ago(b.updatedAt)}{b.role !== 'owner' && `, you are ${b.role === 'viewer' || b.role === 'commenter' ? 'a' : 'an'} ${b.role}`}</span></a>
+          <a href={`/board/${b.id}`}><Thumb boardId={b.id} /><strong>{b.name}</strong><span>Edited {ago(b.updatedAt)}{b.role !== 'owner' && `, you are ${b.role === 'viewer' || b.role === 'commenter' ? 'a' : 'an'} ${b.role}`}</span></a>
           {b.role === 'owner' && (
             <button className="icon" title={`Delete ${b.name}`} aria-label={`Delete ${b.name}`} onClick={() => {
               if (confirm(`Delete "${b.name}" for everyone? This cannot be undone.`)) api('DELETE', `/boards/${b.id}`).then(load, (e) => setError(message(e)));
@@ -32,9 +58,17 @@ export function Home() {
       ))}
     </ul>
   );
+  const home = data?.workspaces.find((w) => atLeast(w.role, 'editor'));
   return (
     <div className="home">
-      <header><h1>Mirro</h1><div><Notifications /><button className="btn" onClick={signOut}><LogOut size={16} />Sign out</button></div></header>
+      <div className="hero">
+        <header><Logo /><div><Notifications /><button className="btn btn-dark" onClick={signOut}><LogOut size={16} />Sign out</button></div></header>
+        <h1>{greeting()}{me && `, ${me}`}</h1>
+        {home && <div className="starters">
+          <button onClick={() => setCreating({ workspace: home, start: 'blank' })}><span className="thumb thumb-new"><Plus size={30} /></span>Blank board</button>
+          {(['retro', 'journey'] as const).map((t) => <button key={t} onClick={() => setCreating({ workspace: home, start: t })}><Thumb objects={PICTURES[t]} />{TEMPLATES[t].name}</button>)}
+        </div>}
+      </div>
       {error && <p className="error" role="alert">{error}</p>}
       {!data && !error && <p>Loading your boards…</p>}
       {data?.workspaces.map((w) => {
@@ -44,7 +78,7 @@ export function Home() {
             <div className="section-head">
               <h2>{w.name}</h2>
               <button className="btn" onClick={() => setMembers(w)}><Users size={16} />Members</button>
-              {atLeast(w.role, 'editor') && <button className="btn btn-primary" onClick={() => setCreating(w)}><Plus size={16} />New board</button>}
+              {atLeast(w.role, 'editor') && <button className="btn btn-primary" onClick={() => setCreating({ workspace: w, start: 'blank' })}><Plus size={16} />New board</button>}
             </div>
             {boards.length ? list(boards) : <p className="empty">No boards here yet.{atLeast(w.role, 'editor') && ' Create one to start.'}</p>}
           </section>
@@ -55,13 +89,13 @@ export function Home() {
         const name = prompt('Name of the new workspace');
         if (name?.trim()) api('POST', '/workspaces', { name }).then(load, (e) => setError(message(e)));
       }}>Create another workspace</button>}
-      {creating && <NewBoard workspace={creating} onClose={() => setCreating(null)} />}
+      {creating && <NewBoard {...creating} onClose={() => setCreating(null)} />}
       {members && <Members workspace={members} onClose={() => { setMembers(null); load(); }} />}
     </div>
   );
 }
 
-function NewBoard({ workspace, onClose }: { workspace: Workspace; onClose: () => void }) {
+function NewBoard({ workspace, start, onClose }: { workspace: Workspace; start: Start; onClose: () => void }) {
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const submit = async (e: React.FormEvent<HTMLFormElement>) => {
@@ -78,11 +112,11 @@ function NewBoard({ workspace, onClose }: { workspace: Workspace; onClose: () =>
   return (
     <Dialog title="New board" onClose={onClose}>
       <form onSubmit={submit}>
-        <label>Name<input name="name" required maxLength={80} autoFocus defaultValue="Untitled board" onFocus={(e) => e.target.select()} /></label>
+        <label>Name<input name="name" required maxLength={80} autoFocus defaultValue={start === 'blank' ? 'Untitled board' : TEMPLATES[start].name} onFocus={(e) => e.target.select()} /></label>
         <fieldset className="templates">
           <legend>Start from</legend>
-          <label><input type="radio" name="template" value="blank" defaultChecked /><span><strong>Blank</strong>An empty canvas</span></label>
-          {Object.entries(TEMPLATES).map(([id, t]) => <label key={id}><input type="radio" name="template" value={id} /><span><strong>{t.name}</strong>{t.about}</span></label>)}
+          <label><input type="radio" name="template" value="blank" defaultChecked={start === 'blank'} /><span><strong>Blank</strong>An empty canvas</span></label>
+          {Object.entries(TEMPLATES).map(([id, t]) => <label key={id}><input type="radio" name="template" value={id} defaultChecked={start === id} /><span><strong>{t.name}</strong>{t.about}</span></label>)}
         </fieldset>
         {error && <p className="error" role="alert">{error}</p>}
         <button className="btn btn-primary" disabled={busy}>Create board</button>

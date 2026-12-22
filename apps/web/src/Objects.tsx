@@ -61,7 +61,7 @@ const Shape = memo(function Shape({ store, session, id, selected, editing }: {
   return (
     <div
       className={`obj obj-${o.type}${selected ? ' is-selected' : ''}${long ? ' is-long' : ''}`} data-id={id} data-object-id={id} data-type={o.type}
-      style={{ left: o.x, top: o.y, width: o.w, height: o.h, ...(o.type === 'text' ? { color: o.color } : { background: o.color }) }}
+      style={{ left: o.x, top: o.y, width: o.w, height: o.h, ...(o.type === 'text' ? { color: o.color } : { backgroundColor: o.color }) }}
     >
       {editing ? <Editor session={session} object={o} /> : <span className="obj-text">{o.text || (o.type === 'frame' ? 'Frame' : '')}</span>}
       {votes > 0 && <b className="votes" title={`${votes} ${votes === 1 ? 'vote' : 'votes'}`}>{votes}</b>}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Check, History, Mic, MousePointerClick, Redo2, RotateCcw, Sparkles, Trash2, Undo2, X } from 'lucide-react';
+import { Check, FileText, History, Mic, MousePointerClick, Redo2, RotateCcw, SearchCheck, Sparkles, Trash2, Undo2, X } from 'lucide-react';
 import type { AiProgress, BoardObject } from '@mirro/shared';
 import { ago, api, message } from './api.ts';
 import type { Camera } from './camera.ts';
@@ -175,8 +175,8 @@ export function AiPanel({ session, camera, onClose, onShowComments }: { session:
         <button className="btn" disabled={starting || toCluster.length < 2} onClick={() => void start({ kind: 'cluster', objectIds: toCluster.slice(0, 400).map((n) => n.id) })}>
           <MousePointerClick size={16} />{picked.length >= 2 ? `Cluster ${picked.length} selected notes` : notes.length >= 2 ? `Cluster all ${notes.length} notes` : 'Cluster notes (write at least two)'}
         </button>
-        <button className="btn" disabled={starting} onClick={() => void start({ kind: 'summary' })}>Summarise the board</button>
-        <button className="btn" disabled={starting} onClick={() => void start({ kind: 'critique' })}>Critique my system design</button>
+        <button className="btn" disabled={starting} onClick={() => void start({ kind: 'summary' })}><FileText size={16} />Summarise the board</button>
+        <button className="btn" disabled={starting} onClick={() => void start({ kind: 'critique' })}><SearchCheck size={16} />Critique my system design</button>
         <form onSubmit={(e) => { e.preventDefault(); void start({ kind: 'diagram', prompt }).then((ok) => { if (ok) setPrompt(''); }); }}>
           <label>Draw a diagram<textarea value={prompt} rows={3} maxLength={4000} placeholder="Draw the architecture of a URL shortener" onChange={(e) => setPrompt(e.target.value)} /></label>
           <button className="btn btn-primary" disabled={starting || prompt.trim().length < 3}>Draw</button>

@@ -1,4 +1,5 @@
 import { existsSync } from 'node:fs';
+import { rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import type { AddressInfo } from 'node:net';
 import { homedir } from 'node:os';
@@ -15,12 +16,16 @@ export async function startPostgres(name: string, fixedPort?: number) {
   const port = fixedPort ?? (await freePort());
   const databaseDir = `${process.env.LOCALAPPDATA ?? `${homedir()}/.cache`}/mirro/${persistent ? name : `${name}-${process.pid}`}`;
   const pg = new EmbeddedPostgres({
-    databaseDir, port, user: 'mirro', password: 'mirro', persistent,
+    databaseDir, port, user: 'mirro', password: 'mirro', persistent: true,
     initdbFlags: ['--encoding=UTF8', '--locale=C'], onLog: () => {}, onError: () => {},
   });
   const fresh = !existsSync(`${databaseDir}/PG_VERSION`);
   if (fresh) await pg.initialise();
   await pg.start();
   if (fresh) await pg.createDatabase('mirro');
-  return { url: `postgres://mirro:mirro@127.0.0.1:${port}/mirro`, stop: () => pg.stop() };
+  return { url: `postgres://mirro:mirro@127.0.0.1:${port}/mirro`, async stop() {
+    await pg.stop();
+    // Windows can hold the files for a moment after Postgres exits, so keep trying for a few seconds.
+    if (!persistent) await rm(databaseDir, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
+  } };
 }

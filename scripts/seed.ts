@@ -1,4 +1,4 @@
-import { templateObjects } from '../packages/shared/src/index.ts';
+import { COLORS, templateObjects } from '../packages/shared/src/index.ts';
 
 /** Creates the public demo accounts and a demo board. Safe to run again. BASE_URL picks the deployment. */
 const base = process.env.BASE_URL ?? 'http://127.0.0.1:8080';
@@ -28,7 +28,7 @@ if (!boards.length) {
     [2, 'Split the deploy pipeline per service @Priya'], [2, 'Route pager alerts to one channel @Sam'], [2, 'Quarantine flaky tests this week'],
   ];
   const frames = templateObjects('retro').filter((o) => o.type === 'frame');
-  const colors = ['#A9E5C5', '#FFB3A1', '#A9D3FF'];
+  const colors = [COLORS.mint, COLORS.coral, COLORS.sky];
   await call('POST', `/boards/${board.id}/objects/batch`, tokens.owner, {
     objects: [...frames, ...notes.map(([c, text], i) => ({ type: 'sticky', x: c * 480 + 28 + (i % 3 % 2) * 200, y: 72 + Math.floor((i % 3) / 2) * 200, color: colors[c], text }))],
   });

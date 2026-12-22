@@ -81,12 +81,12 @@ export type CreateObject = z.infer<typeof createObjectSchema>;
 export type PatchObject = z.infer<typeof patchObjectSchema>;
 
 export const COLORS = {
-  yellow: '#FFE27A',
-  coral: '#FFB3A1',
-  mint: '#A9E5C5',
-  sky: '#A9D3FF',
-  lilac: '#D3C1FF',
-  sand: '#EADFCB',
+  yellow: '#FFD95A',
+  coral: '#FFA58C',
+  mint: '#94E0B8',
+  sky: '#97CAFF',
+  lilac: '#CBB5FF',
+  sand: '#EBDCBC',
   white: '#FFFFFF',
 } as const;
 export const PALETTE = Object.values(COLORS);

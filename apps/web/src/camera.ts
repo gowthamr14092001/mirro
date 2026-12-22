@@ -28,9 +28,9 @@ export class Camera {
   fit(objects: Rect[], maxZoom = 1): void {
     const b = boundsOf(objects);
     if (!b) return;
-    const pad = 110;
     const w = this.size.w - this.covered;
-    const z = Math.max(MIN_ZOOM, Math.min(maxZoom, (w - pad * 2) / Math.max(b.w, 1), (this.size.h - pad * 2) / Math.max(b.h, 1)));
+    const side = w < 700 ? 16 : 110;
+    const z = Math.max(MIN_ZOOM, Math.min(maxZoom, (w - side * 2) / Math.max(b.w, 1), (this.size.h - 220) / Math.max(b.h, 1)));
     this.view.set({ x: b.x + b.w / 2 - w / 2 / z, y: b.y + b.h / 2 - this.size.h / 2 / z, z });
   }
 }

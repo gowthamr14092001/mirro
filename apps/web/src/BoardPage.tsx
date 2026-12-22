@@ -4,8 +4,8 @@ import {
   AlignStartVertical, AlignVerticalDistributeCenter, ArrowLeft, ArrowUpRight, BringToFront, Circle, Copy, Download, Frame, Hand, History, Map as MapIcon, Maximize, MessageSquare, Minus, MousePointer2, Plus,
   Redo2, SendToBack, Sparkles, Square, StickyNote, ThumbsUp, Trash2, Type, Undo2, UserPlus,
 } from 'lucide-react';
-import { COLORS, PALETTE, arrange, boundsOf, insertObject, patchObject, userColor, voteKey } from '@mirro/shared';
-import type { Arrangement, ServerEdit } from '@mirro/shared';
+import { COLORS, PALETTE, TEMPLATES, arrange, boundsOf, insertObject, patchObject, templateObjects, userColor, voteKey } from '@mirro/shared';
+import type { Arrangement, ServerEdit, TemplateId } from '@mirro/shared';
 import { ApiError, api, message, signOut } from './api.ts';
 import { Camera } from './camera.ts';
 import { Canvas, paste, removeSelected } from './Canvas.tsx';
@@ -147,7 +147,7 @@ function Board({ session }: { session: BoardSession }) {
       {session.canEdit && !preview && (
         <nav className="bar tools" aria-label="Tools">
           {TOOLS.map(([id, label, key, Icon]) => (
-            <button key={id} className="tool" title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}><Icon size={19} /></button>
+            <button key={id} className={`tool tool-btn-${id}`} title={`${label} (${key})`} aria-label={label} aria-pressed={tool === id} onClick={() => setTool(id)}><Icon size={19} /></button>
           ))}
           <VoiceButton onText={speak} />
           <hr />
@@ -159,6 +159,7 @@ function Board({ session }: { session: BoardSession }) {
       <Following session={session} camera={camera} />
       <Zoom camera={camera} map={map} onMap={() => { localStorage.setItem('mirro:map', map ? 'off' : 'on'); setMap(!map); }} onFit={() => camera.fit((preview?.store ?? session.store).all())} />
 
+      {ready && !preview && tool === 'select' && !panel && session.canEdit && <Empty session={session} camera={camera} onNote={() => setTool('sticky')} onAi={() => setPanel('ai')} />}
       {preview && <div className="banner" role="status">Viewing "{preview.label}". The live board is unchanged.</div>}
       {lost && <div className="banner banner-bad" role="alert">{lost} <a href="/login">Sign in</a></div>}
       {error && <div className="banner banner-bad" role="alert">{error}<button className="link" onClick={() => setError('')}>Dismiss</button></div>}
@@ -171,6 +172,26 @@ function Board({ session }: { session: BoardSession }) {
       {panel === 'comments' && <CommentsPanel session={session} camera={camera} data={comments} onClose={() => setPanel(null)} />}
       {panel === 'history' && <HistoryPanel session={session} camera={camera} onClose={() => setPanel(null)} />}
       {sharing && <Share boardId={boardId} onClose={() => setSharing(false)} />}
+    </div>
+  );
+}
+
+/** What to do on a board with nothing on it. Leaves as soon as anything appears or a tool is picked. */
+function Empty({ session, camera, onNote, onAi }: { session: BoardSession; camera: Camera; onNote: () => void; onAi: () => void }) {
+  const order = useSignal(session.store.order);
+  if (order.length) return null;
+  const use = (id: TemplateId) => {
+    session.act((doc) => templateObjects(id).forEach((o, i) => insertObject(doc, { ...o, z: Date.now() + i, createdBy: session.info.user.id })));
+    camera.fit(session.store.all());
+  };
+  return (
+    <div className="empty-board">
+      <h2>What are we working out?</h2>
+      <div className="row">
+        <button className="btn btn-primary" onClick={onNote}><StickyNote size={16} />Add a note</button>
+        {(Object.keys(TEMPLATES) as TemplateId[]).map((t) => <button key={t} className="btn" onClick={() => use(t)}>{TEMPLATES[t].name}</button>)}
+        <button className="btn" onClick={onAi}><Sparkles size={16} />Draw with AI</button>
+      </div>
     </div>
   );
 }

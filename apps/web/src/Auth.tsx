@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { api, message, setToken } from './api.ts';
+import { Logo } from './ui.tsx';
 
 export function Auth({ next }: { next: string | null }) {
   const [signup, setSignup] = useState(false);
@@ -18,14 +19,19 @@ export function Auth({ next }: { next: string | null }) {
   };
   return (
     <main className="auth">
-      <div className="auth-notes" aria-hidden="true">
-        <span style={{ background: '#FFE27A' }}>Deploys take 40 minutes</span>
-        <span style={{ background: '#A9E5C5' }}>Pairing on the outage helped</span>
-        <span style={{ background: '#A9D3FF' }}>Who owns the rollback?</span>
-        <span style={{ background: '#FFB3A1' }}>Two alerts nobody read</span>
+      <div className="auth-wall" aria-hidden="true">
+        <div className="auth-frame"><b>What slowed us down?</b>
+          <span className="note note-yellow">Deploys take 40 minutes</span>
+          <span className="note note-coral">Two alerts nobody read</span>
+          <span className="note note-sky">Who owns the rollback?</span>
+          <span className="note note-mint">Pairing on the outage helped</span>
+          <i className="demo-cursor demo-one"><svg width="18" height="20" viewBox="0 0 16 18"><path d="M1 1l5.2 15 2.4-6.2L15 7.6z" fill="#E5484D" stroke="#fff" strokeWidth="1.4" /></svg><em>Asha</em></i>
+          <i className="demo-cursor demo-two"><svg width="18" height="20" viewBox="0 0 16 18"><path d="M1 1l5.2 15 2.4-6.2L15 7.6z" fill="#6E56CF" stroke="#fff" strokeWidth="1.4" /></svg><em>Ravi</em></i>
+        </div>
       </div>
       <form className="auth-form" onSubmit={submit}>
-        <h1>Mirro</h1>
+        <Logo />
+        <h1>{signup ? 'Make your first board' : 'Welcome back'}</h1>
         <p>A whiteboard for thinking together, online or off.</p>
         {signup && <label>Name<input name="name" required maxLength={80} autoComplete="name" /></label>}
         <label>Email<input name="email" type="email" required autoComplete="email" /></label>

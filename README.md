@@ -105,5 +105,6 @@ Send `Authorization: Bearer <token>`. A write returns after it is committed to P
 |---|---|---|
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Architecture, implementation, tests and documentation of the first version, from the challenge brief |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Snapping, group resize, alignment, pinch zoom, minimap, follow, voting |
+| 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Visual redesign: sign-in, home page with board thumbnails, tool dock, note style, empty board |
 
 The product itself calls Claude (`claude-opus-5-6` by default) from the AI worker.

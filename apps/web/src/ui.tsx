@@ -4,6 +4,10 @@ import { Bell, X } from 'lucide-react';
 import { ago, api } from './api.ts';
 import type { BoardSession } from './session.ts';
 
+export const Logo = () => (
+  <span className="logo"><svg viewBox="0 0 32 32" width="28" height="28" aria-hidden="true"><rect x="2" y="6" width="18" height="18" rx="2" fill="#FFD95A" /><rect x="12" y="11" width="18" height="18" rx="2" fill="#2BA79B" /></svg>Mirro</span>
+);
+
 export function Dialog({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const d = ref.current!; if (!d.open) d.showModal(); }, []);
