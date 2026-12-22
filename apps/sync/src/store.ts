@@ -51,6 +51,7 @@ const AUTO_KEPT = 50;
 
 /** Saves an automatic version unless a recent one exists, whichever instance made it. */
 export async function autoVersion(boardId: string, doc: Y.Doc): Promise<boolean> {
+  if (await row(`select 1 from board_versions where board_id = $1 and created_at > now() - interval '${AUTO_EVERY}' limit 1`, [boardId])) return false;
   const objects = readObjects(doc);
   if (!objects.length) return false;
   const made = await pool.query(
