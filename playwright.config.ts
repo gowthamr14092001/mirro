@@ -5,7 +5,8 @@ export default defineConfig({
   use: { baseURL: process.env.E2E_URL ?? 'http://127.0.0.1:18300', viewport: { width: 1366, height: 820 }, trace: 'retain-on-failure',
     // On Windows, headless Chromium sometimes never sends a new tab's first request (seen on the wire: no connection
     // is opened). Fail such a load quickly and retry in a new browser; Playwright then reports the test as flaky.
-    navigationTimeout: 8000,
+    // A deployed site is downloaded over a real connection by several new browsers at once, so allow longer there.
+    navigationTimeout: process.env.E2E_URL ? 30_000 : 8000,
   },
   retries: 2,
   projects: [

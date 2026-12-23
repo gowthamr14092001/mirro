@@ -2,7 +2,7 @@
 
 A realtime collaborative whiteboard with an AI facilitator. Many people edit one infinite canvas at once, edits made offline merge when you reconnect, and an AI worker clusters notes, draws diagrams, summarises the board and critiques designs. Everything the AI does lands as a normal edit that anyone can undo.
 
-- **Live:** _add the URL after deploying_
+- **Live:** https://mirro-dusky.vercel.app (runs on Vercel with Neon Postgres)
 - **How it works and why:** [ARCHITECTURE.md](ARCHITECTURE.md)
 
 ## Test logins
@@ -81,6 +81,8 @@ Measured on a 12-core Windows laptop, headless Chromium without a GPU:
 | 2,000-object board, fresh browser, from request sent to everything drawn | median 0.53 s over 34 loads, worst 1.2 s |
 | Panning 2,000 objects, median time per frame | 18 ms with all in view, 17 ms zoomed in |
 | Sync instance killed during editing | nothing lost, the other instance took over |
+| Live site: 20 editors and 20 REST writers, 700 edits | none lost, all copies identical, 3.5 to 4.4 s |
+| Live site: 2,000-object board, good connection | drawn about 1 s after the request; slower on a slow connection |
 
 ## Feature status
 
@@ -122,6 +124,7 @@ Send `Authorization: Bearer <token>`. A write returns after it is committed to P
 |---|---|---|
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Architecture, implementation, tests and documentation of the first version, from the challenge brief |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Snapping, group resize, alignment, pinch zoom, minimap, follow, voting |
+| 23 Dec 2026 | Claude Code (Claude Sonnet 5.6) | Live deployment checks: faster first load of big boards, AI jobs on Vercel, load test diagnostics |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Running on Vercel: one bundle, catching up from Postgres, idle tabs disconnect |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Review against the evaluation checklist: compression, faster REST writes, Redis outages, access re-checks, voice test, AI check script |
 | 22 Dec 2026 | Claude Code (Claude Opus 5.6) | Visual redesign: sign-in, home page with board thumbnails, tool dock, note style, empty board |

@@ -1,4 +1,6 @@
 import { randomUUID } from 'node:crypto';
+import { promisify } from 'node:util';
+import { gzip } from 'node:zlib';
 import type { FastifyInstance } from 'fastify';
 import { z } from 'zod';
 import { createObjectSchema, patchObjectSchema } from '@mirro/shared';
@@ -16,6 +18,13 @@ export function boardRoutes(app: FastifyInstance, bus: Bus, onJob: () => void): 
   app.get('/api/boards/:boardId/objects', async (req) => {
     const { boardId } = await requireBoard(req, 'viewer');
     return { objects: await syncClient.objects(boardId) };
+  });
+
+  /** The document for a browser that is just opening the board: compressed, and without waiting for a websocket. */
+  app.get('/api/boards/:boardId/state', async (req, reply) => {
+    const { boardId } = await requireBoard(req, 'viewer');
+    const packed = await promisify(gzip)(await syncClient.state(boardId), { level: 4 });
+    return reply.header('content-type', 'application/octet-stream').header('content-encoding', 'gzip').header('cache-control', 'no-store').send(packed);
   });
 
   app.post('/api/boards/:boardId/objects', async (req, reply) => {
@@ -193,7 +202,10 @@ export function boardRoutes(app: FastifyInstance, bus: Bus, onJob: () => void): 
 
   app.get('/api/boards/:boardId/ai', async (req) => {
     const { boardId } = await requireBoard(req, 'viewer');
-    return { jobs: await rows(`select ${JOB} from ai_jobs where board_id = $1 order by created_at desc limit 20`, [boardId]) };
+    const jobs = await rows(`select ${JOB} from ai_jobs where board_id = $1 order by created_at desc limit 20`, [boardId]);
+    // Someone is waiting: pick up a job whose worker went away.
+    if (jobs.some((j) => j.status === 'queued' || j.status === 'running')) onJob();
+    return { jobs };
   });
 
   app.get('/api/boards/:boardId/ai/:jobId', async (req) => {

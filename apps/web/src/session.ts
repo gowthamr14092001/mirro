@@ -5,7 +5,7 @@ import * as encoding from 'lib0/encoding';
 import * as syncProtocol from 'y-protocols/sync';
 import { CLOSE, MSG, atLeast, editsOf, objectsOf, toggleServerEdit } from '@mirro/shared';
 import type { AiProgress, BoardEvent, BoardObject, PresenceState, Rect, Role, ServerEdit } from '@mirro/shared';
-import { ApiError, api, getToken, idleMs, tokenUser } from './api.ts';
+import { ApiError, api, boardState, getToken, idleMs, tokenUser } from './api.ts';
 import { DocStore, Signal, StaticStore } from './store.ts';
 
 export type Status = 'connecting' | 'saving' | 'saved' | 'offline';
@@ -74,6 +74,10 @@ export class BoardSession {
   private presenceTimer = 0;
   private asleep = false;
   private sleepTimer = 0;
+  private jobTimer = 0;
+  private met = false;
+  /** Settles when the early copy of the board is in, or is taking too long to wait for. */
+  private head: Promise<unknown>;
 
   constructor(info: BoardInfo) {
     this.info = info;
@@ -98,12 +102,22 @@ export class BoardSession {
       this.idb = new IndexeddbPersistence(dbName(info.board.id), this.doc);
       void this.idb.whenSynced.then(() => { if (this.store.order.value.length) this.ready.set(true); });
     }
+    this.head = Promise.race([
+      boardState(info.board.id).then((state) => {
+        if (!state || this.closed) return;
+        Y.applyUpdate(this.doc, state, REMOTE);
+        this.ready.set(true);
+      }),
+      new Promise((r) => setTimeout(r, 2000)),
+    ]);
     addEventListener('online', this.online);
     addEventListener('offline', this.offline);
     for (const e of WAKE) addEventListener(e, this.wake, { passive: true });
     this.sleepTimer = window.setInterval(() => this.maybeSleep(), 15_000);
     this.connect();
-    void api('GET', `/boards/${info.board.id}/ai`).then((r) => this.jobs.set(r.jobs), () => {});
+    this.loadJobs();
+    // Progress arrives as messages, which can get lost. A result must not.
+    this.jobTimer = window.setInterval(() => { if (this.jobRunning() && !this.asleep) this.loadJobs(); }, 4000);
   }
 
   /* ---------- editing ---------- */
@@ -127,10 +141,20 @@ export class BoardSession {
 
   onEvent(f: (e: BoardEvent) => void): () => void { this.events.add(f); return () => { this.events.delete(f); }; }
 
+  private jobRunning(): boolean { return this.jobs.value.some((j) => j.status === 'queued' || j.status === 'running'); }
+  private loadJobs(): void {
+    const before = this.jobRunning();
+    void api('GET', `/boards/${this.info.board.id}/ai`).then((r) => {
+      this.jobs.set(r.jobs);
+      if (before && !this.jobRunning()) this.emit({ type: 'comments' });
+    }, () => {});
+  }
+  private emit(event: BoardEvent): void { this.events.forEach((f) => f(event)); }
+
   /** An open connection keeps a server running. A tab nobody uses lets go of it, and catches up when touched. */
   private maybeSleep(): void {
     const forgotten = idleMs() > (document.hidden ? 3 : 20) * 60_000;
-    const busy = this.sent > this.acked || this.jobs.value.some((j) => j.status === 'queued' || j.status === 'running');
+    const busy = this.sent > this.acked || this.jobRunning();
     if (!forgotten || busy || !this.synced) return;
     this.asleep = true;
     this.ws?.close();
@@ -152,7 +176,8 @@ export class BoardSession {
     this.sent = this.acked = 0;
     ws.onopen = () => {
       ws.send(frame(MSG.AUTH, (e) => encoding.writeVarString(e, JSON.stringify({ token: getToken() }))) as Uint8Array<ArrayBuffer>);
-      ws.send(frame(MSG.SYNC, (e) => syncProtocol.writeSyncStep1(e, this.doc)) as Uint8Array<ArrayBuffer>);
+      // With the early copy in place, the answer to "what am I missing" is short.
+      void this.head.then(() => { if (this.ws === ws) this.send(frame(MSG.SYNC, (e) => syncProtocol.writeSyncStep1(e, this.doc))); });
     };
     ws.onmessage = (m) => { if (this.ws === ws) this.receive(new Uint8Array(m.data as ArrayBuffer)); };
     ws.onclose = (e) => {
@@ -177,6 +202,12 @@ export class BoardSession {
     this.retry = window.setTimeout(() => this.connect(), Math.min(8000, 300 * 2 ** this.attempt) * (0.5 + Math.random() / 2));
   }
 
+  /** After a gap, what is not in the document has to be asked for again. */
+  private caughtUp(): void {
+    if (this.met) { this.loadJobs(); for (const type of ['comments', 'versions', 'board'] as const) this.emit({ type }); }
+    this.met = true;
+  }
+
   private receive(data: Uint8Array): void {
     const d = decoding.createDecoder(data);
     const type = decoding.readVarUint(d);
@@ -190,7 +221,7 @@ export class BoardSession {
         this.send(frame(MSG.SYNC, (e) => syncProtocol.writeSyncStep2(e, this.doc, payload)));
       } else {
         Y.applyUpdate(this.doc, payload, REMOTE);
-        if (kind === syncProtocol.messageYjsSyncStep2) { this.synced = true; this.attempt = 0; this.ready.set(true); this.sharePresence(); }
+        if (kind === syncProtocol.messageYjsSyncStep2) { this.synced = true; this.attempt = 0; this.ready.set(true); this.sharePresence(); this.caughtUp(); }
       }
     } else if (type === MSG.SERVER_EDIT) {
       const by = decoding.readVarString(d);
@@ -213,7 +244,7 @@ export class BoardSession {
     } else if (type === MSG.EVENT) {
       const event = JSON.parse(decoding.readVarString(d)) as BoardEvent;
       if (event.type === 'ai') this.jobs.set([event.job, ...this.jobs.value.filter((j) => j.id !== event.job.id)].slice(0, 20));
-      this.events.forEach((f) => f(event));
+      this.emit(event);
     }
     this.refreshStatus();
   }
@@ -237,6 +268,7 @@ export class BoardSession {
     removeEventListener('offline', this.offline);
     for (const e of WAKE) removeEventListener(e, this.wake);
     clearInterval(this.sleepTimer);
+    clearInterval(this.jobTimer);
     this.ws?.close();
     this.ws = null;
     void this.idb?.destroy();

@@ -81,6 +81,8 @@ The same services run inside one function (`deploy/vercel/server.ts`), and Verce
 - **Requests end after 300 seconds, websockets too.** The server asks browsers to reconnect after 280. They exchange state vectors as after any disconnect, so nothing is lost.
 - **There is no process that is always awake.** The request that queues an AI job keeps its copy running until the job is done.
 
+A browser opening a board also fetches the document over plain HTTP, gzipped, while the websocket is still connecting; the websocket then only sends what is missing.
+
 Tabs nobody touches (3 minutes hidden, 20 minutes visible) disconnect and catch up when used again, because an open connection keeps a copy running.
 
 ## Permissions

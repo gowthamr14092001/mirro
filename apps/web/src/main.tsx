@@ -4,7 +4,7 @@ import '@fontsource-variable/shantell-sans';
 import './styles.css';
 import { StrictMode, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { api, getToken, message, setToken } from './api.ts';
+import { api, boardState, getToken, message, setToken } from './api.ts';
 import { Auth } from './Auth.tsx';
 import { BoardPage } from './BoardPage.tsx';
 import { Home } from './Home.tsx';
@@ -12,6 +12,9 @@ import { Home } from './Home.tsx';
 // A token in the address signs in this tab only, then disappears from the address bar.
 const given = new URLSearchParams(location.search).get('token') ?? new URLSearchParams(location.hash.slice(1)).get('token');
 if (given) { setToken(given, true); history.replaceState(null, '', location.pathname); }
+
+const opening = /^\/boards?\/([^/]+)/.exec(location.pathname)?.[1];
+if (opening && getToken()) void boardState(opening);
 
 function Join({ token }: { token: string }) {
   const [error, setError] = useState('');

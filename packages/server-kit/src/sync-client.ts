@@ -32,6 +32,7 @@ async function call<T>(boardId: string, path: string, body?: unknown): Promise<T
       if ((error as { cause?: { code?: string } }).cause?.code === 'ECONNREFUSED') continue;
       break;
     }
+    if (res.ok && res.headers.get('content-type') === 'application/octet-stream') return Buffer.from(await res.arrayBuffer()) as T;
     const data = await res.json().catch(() => ({})) as T & { error?: string };
     if (!res.ok) throw new SyncError(res.status, data.error ?? 'Sync server error');
     return data;
@@ -41,6 +42,8 @@ async function call<T>(boardId: string, path: string, body?: unknown): Promise<T
 
 export const syncClient = {
   objects: async (boardId: string) => (await call<{ objects: BoardObject[] }>(boardId, 'objects')).objects,
+  /** The whole document, as a Yjs update. */
+  state: (boardId: string) => call<Buffer>(boardId, 'state'),
   create: (boardId: string, items: (CreateObject & { createdBy: string })[]) =>
     call<{ ids: string[] }>(boardId, 'create', { items }),
   patch: (boardId: string, id: string, patch: PatchObject) =>

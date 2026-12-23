@@ -19,7 +19,12 @@ await Promise.all([
   } }),
 ]);
 const total = editors * (each + 10);
-await until(`every editor to hold ${total} objects (have ${peers.map((p) => p.objects().length)})`, () => peers.every((p) => p.objects().length === total), 30_000);
+await until(`every editor to hold ${total} objects (have ${peers.map((p) => p.objects().length)})`, () => peers.every((p) => p.objects().length === total), 30_000).catch(async (error) => {
+  // Say where it went wrong: a dropped connection, or an edit that never arrived.
+  const held = (await api(base, s.viewer_token, 'GET', `/boards/${s.board_id}/objects`)).body.objects.length;
+  console.log(`server holds ${held} of ${total}; closed connections: ${peers.filter((p) => p.closeCode).map((p) => `${p.closeCode} holding ${p.objects().length}`).join(', ') || 'none'}; unconfirmed edits: ${peers.reduce((n, p) => n + p.sent - p.acked, 0)}`);
+  throw error;
+});
 const sorted = (o: { id: string }[]) => JSON.stringify([...o].sort((a, b) => (a.id < b.id ? -1 : 1)));
 const copies = new Set(peers.map((p) => sorted(p.objects())));
 const saved = (await api(base, s.viewer_token, 'GET', `/boards/${s.board_id}/objects`)).body.objects.length;

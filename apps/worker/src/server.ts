@@ -141,19 +141,23 @@ export async function startWorker(options: { engine?: Engine } = {}) {
       pumping = false;
     }
   };
-  await bus.subscribe('ai-jobs', () => void pump());
   // The bus wakes the worker at once; the timer covers missed messages, retries and expired leases.
-  const timer = setInterval(() => void pump(), 2000);
-  void pump();
+  // Not on Vercel: a copy may be frozen at any moment, so it takes jobs only inside drain(), which keeps it awake.
+  let timer: NodeJS.Timeout | undefined;
+  if (!config.serverless) {
+    await bus.subscribe('ai-jobs', () => void pump());
+    timer = setInterval(() => void pump(), 2000);
+    void pump();
+  }
   log('worker', 'ready', { engine: claude?.name ?? 'basic' });
 
   return {
-    /** Resolves when nothing is queued or running here. */
+    /** Takes jobs until none is waiting, here or for a retry. */
     async drain() {
       while (!stopping) {
         await pump();
         if (running.size) await Promise.race(running);
-        else if (await row(`select 1 from ai_jobs where status = 'queued' limit 1`)) await new Promise((r) => setTimeout(r, 1000));
+        else if (await row(`select 1 from ai_jobs where status = 'queued' and run_after < now() + interval '20 seconds' limit 1`)) await new Promise((r) => setTimeout(r, 1000));
         else return;
       }
     },

@@ -69,6 +69,7 @@ export async function startSync(port = config.syncPort) {
     if (config.serverless) { await room.refresh(); room.touch(); }
     const { doc } = room;
     if (action === 'objects') return reply(200, { objects: readObjects(doc) });
+    if (action === 'state') { res.writeHead(200, { 'content-type': 'application/octet-stream' }).end(Y.encodeStateAsUpdate(doc)); return; }
 
     let result: unknown = { ok: true };
     if (action === 'create') {

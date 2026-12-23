@@ -1,3 +1,15 @@
+const early = new Map<string, Promise<Uint8Array | null>>();
+/** The board's document over plain HTTP. Asked for as soon as the page runs, so it is usually here before the websocket. */
+export function boardState(id: string): Promise<Uint8Array | null> {
+  let state = early.get(id);
+  if (!state) {
+    state = fetch(`/api/boards/${id}/state`, { headers: { authorization: `Bearer ${getToken()}` } })
+      .then(async (r) => (r.ok ? new Uint8Array(await r.arrayBuffer()) : null)).catch(() => null);
+    early.set(id, state);
+  }
+  return state;
+}
+
 let lastInput = Date.now();
 for (const e of ['pointermove', 'pointerdown', 'keydown', 'wheel', 'visibilitychange']) addEventListener(e, () => { lastInput = Date.now(); }, { capture: true, passive: true });
 /** How long nobody has touched this tab. */
